@@ -189,10 +189,70 @@ function syncFocalPresetSelects(value){
   }
 }
 
+const PLANET_ORBITAL_ELEMENTS={
+  mercury:{N0:48.3313,N1:3.24587e-5,i0:7.0047,i1:5.0e-8,w0:29.1241,w1:1.01444e-5,a0:0.387098,a1:0,e0:0.205635,e1:5.59e-10,M0:168.6562,M1:4.0923344368},
+  venus:{N0:76.6799,N1:2.4659e-5,i0:3.3946,i1:2.75e-8,w0:54.8910,w1:1.38374e-5,a0:0.72333,a1:0,e0:0.006773,e1:-1.302e-9,M0:48.0052,M1:1.6021302244},
+  earth:{N0:0,N1:0,i0:0,i1:0,w0:282.9404,w1:4.70935e-5,a0:1,a1:0,e0:0.016709,e1:-1.151e-9,M0:356.0470,M1:0.9856002585},
+  mars:{N0:49.5574,N1:2.11081e-5,i0:1.8497,i1:-1.78e-8,w0:286.5016,w1:2.92961e-5,a0:1.523688,a1:0,e0:0.093405,e1:2.516e-9,M0:18.6021,M1:0.5240207766},
+  jupiter:{N0:100.4542,N1:2.76854e-5,i0:1.3030,i1:-1.557e-7,w0:273.8777,w1:1.64505e-5,a0:5.20256,a1:0,e0:0.048498,e1:4.469e-9,M0:19.8950,M1:0.0830853001},
+  saturn:{N0:113.6634,N1:2.3898e-5,i0:2.4886,i1:-1.081e-7,w0:339.3939,w1:2.97661e-5,a0:9.55475,a1:0,e0:0.055546,e1:-9.499e-9,M0:316.9670,M1:0.0334442282},
+  uranus:{N0:74.0005,N1:1.3978e-5,i0:0.7733,i1:1.9e-8,w0:96.6612,w1:3.0565e-5,a0:19.18171,a1:-1.55e-8,e0:0.047318,e1:7.45e-9,M0:142.5905,M1:0.011725806},
+  neptune:{N0:131.7806,N1:3.0173e-5,i0:1.7700,i1:-2.55e-7,w0:272.8461,w1:-6.027e-6,a0:30.05826,a1:3.313e-8,e0:0.008606,e1:2.15e-9,M0:260.2471,M1:0.005995147},
+};
+
+function solveKepler(meanAnomalyRad,eccentricity){
+  let eccentricAnomaly=meanAnomalyRad + eccentricity*Math.sin(meanAnomalyRad)*(1 + eccentricity*Math.cos(meanAnomalyRad));
+  for(let iteration=0; iteration<8; iteration++){
+    const delta=(eccentricAnomaly - eccentricity*Math.sin(eccentricAnomaly) - meanAnomalyRad)/(1 - eccentricity*Math.cos(eccentricAnomaly));
+    eccentricAnomaly -= delta;
+    if(Math.abs(delta) < 1e-7) break;
+  }
+  return eccentricAnomaly;
+}
+
+function heliocentricPlanetPosition(planetName,dateObj){
+  const elements=PLANET_ORBITAL_ELEMENTS[planetName];
+  if(!elements) return null;
+  const d=julianDate(dateObj)-2451543.5;
+  const N=deg2rad(norm360(elements.N0 + elements.N1*d));
+  const i=deg2rad(elements.i0 + elements.i1*d);
+  const w=deg2rad(norm360(elements.w0 + elements.w1*d));
+  const a=elements.a0 + elements.a1*d;
+  const e=elements.e0 + elements.e1*d;
+  const M=deg2rad(norm360(elements.M0 + elements.M1*d));
+  const E=solveKepler(M,e);
+  const xv=a*(Math.cos(E)-e);
+  const yv=a*(Math.sqrt(1-e*e)*Math.sin(E));
+  const v=Math.atan2(yv,xv);
+  const r=Math.sqrt(xv*xv + yv*yv);
+  const xh=r*(Math.cos(N)*Math.cos(v+w) - Math.sin(N)*Math.sin(v+w)*Math.cos(i));
+  const yh=r*(Math.sin(N)*Math.cos(v+w) + Math.cos(N)*Math.sin(v+w)*Math.cos(i));
+  const zh=r*(Math.sin(v+w)*Math.sin(i));
+  return {xh,yh,zh};
+}
+
+function planetEq(planetName,dateObj){
+  const earth=heliocentricPlanetPosition('earth',dateObj);
+  const planet=heliocentricPlanetPosition(planetName,dateObj);
+  if(!earth || !planet) return null;
+  const xg=planet.xh-earth.xh;
+  const yg=planet.yh-earth.yh;
+  const zg=planet.zh-earth.zh;
+  const d=julianDate(dateObj)-2451543.5;
+  const ecl=deg2rad(23.4393 - 3.563e-7*d);
+  const xe=xg;
+  const ye=yg*Math.cos(ecl) - zg*Math.sin(ecl);
+  const ze=yg*Math.sin(ecl) + zg*Math.cos(ecl);
+  return {
+    ra:norm360(rad2deg(Math.atan2(ye,xe))),
+    dec:rad2deg(Math.atan2(ze,Math.sqrt(xe*xe + ye*ye))),
+  };
+}
+
 const objectCatalog=[
-  {id:'jupiter', label:'Júpiter', category:'planets', kind:'point', ra:73.2, dec:22.1, magnitude:'-2.0'},
-  {id:'venus', label:'Venus', category:'planets', kind:'point', ra:50.8, dec:18.0, magnitude:'-4.1'},
-  {id:'mars', label:'Marte', category:'planets', kind:'point', ra:121.3, dec:24.8, magnitude:'1.1'},
+  {id:'jupiter', label:'Júpiter', category:'planets', kind:'point', body:'jupiter', magnitude:'-2.0'},
+  {id:'venus', label:'Venus', category:'planets', kind:'point', body:'venus', magnitude:'-4.1'},
+  {id:'mars', label:'Marte', category:'planets', kind:'point', body:'mars', magnitude:'1.1'},
   {id:'orion', label:'Orión', category:'constellations', kind:'constellation', stars:[
     {ra:88.79, dec:7.41},
     {ra:81.28, dec:6.35},
@@ -969,9 +1029,33 @@ async function saveConfiguration(){
   }
 }
 
-function eqToObjectPosition(ra,dec,dateObj){
-  const aa=eqToAltAz(ra,dec,dateObj);
-  return {aa, panorama:projectPanorama(aa.az,aa.alt), sky:project360(aa.az,aa.alt)};
+function getObjectEquatorialPosition(object,dateObj){
+  if(object && object.body){
+    return planetEq(object.body,dateObj) || {ra:object.ra, dec:object.dec};
+  }
+  return {ra:object.ra, dec:object.dec};
+}
+
+function dateKeyForPosition(dateObj){
+  const pad = value => String(value).padStart(2,'0');
+  return `${dateObj.getFullYear()}-${pad(dateObj.getMonth()+1)}-${pad(dateObj.getDate())} ${pad(dateObj.getHours())}:${pad(dateObj.getMinutes())}`;
+}
+
+function getStoredBodyAltAz(body,dateObj){
+  const bodyPositions=window.ASTRO_DATA?.bodyPositions?.positions || window.ASTRO_DATA?.bodyPositions;
+  if(!bodyPositions) return null;
+  const sample=bodyPositions[dateKeyForPosition(dateObj)]?.[body];
+  if(!Array.isArray(sample) || sample.length < 2) return null;
+  const alt=Number(sample[0]);
+  const az=Number(sample[1]);
+  if(!Number.isFinite(alt) || !Number.isFinite(az)) return null;
+  return {alt, az};
+}
+
+function eqToObjectPosition(object,dateObj){
+  const aa = object && object.body ? (getStoredBodyAltAz(object.body,dateObj) || eqToAltAz(getObjectEquatorialPosition(object,dateObj).ra,getObjectEquatorialPosition(object,dateObj).dec,dateObj)) : eqToAltAz(getObjectEquatorialPosition(object,dateObj).ra,getObjectEquatorialPosition(object,dateObj).dec,dateObj);
+  const eq = object && object.body && getStoredBodyAltAz(object.body,dateObj) ? getObjectEquatorialPosition(object,dateObj) : getObjectEquatorialPosition(object,dateObj);
+  return {eq, aa, panorama:projectPanorama(aa.az,aa.alt), sky:project360(aa.az,aa.alt)};
 }
 
 function isLayerEnabled(category){
@@ -993,7 +1077,7 @@ function objectMatchesQuery(object, query){
 function renderObjectResults(objects, dateObj){
   if(!objectResults) return;
   objectResults.innerHTML = objects.map(object => {
-    const pos = object.kind === 'point' ? eqToObjectPosition(object.ra, object.dec, dateObj) : null;
+    const pos = object.kind === 'point' ? eqToObjectPosition(object, dateObj) : null;
     const meta = object.kind === 'point'
       ? `${Math.max(0, pos.aa.alt).toFixed(0)}° alt · ${Math.round(pos.aa.az)}° az`
       : `${object.stars.length} estrellas`;
@@ -1009,7 +1093,7 @@ function renderObjectDetail(object, dateObj){
     return;
   }
   if(object.kind === 'point'){
-    const pos=eqToObjectPosition(object.ra, object.dec, dateObj);
+    const pos=eqToObjectPosition(object, dateObj);
     objectDetail.innerHTML = `<strong>${object.label}</strong><br>${categoryLabel(object.category)}<br>Alt ${Math.max(0, pos.aa.alt).toFixed(1)}° · Az ${Math.round(pos.aa.az)}° · Mag ${object.magnitude}`;
     return;
   }
@@ -1081,7 +1165,7 @@ function renderObjectLayers(dateObj){
   objectCatalog.forEach(object => {
     if(!isLayerEnabled(object.category)) return;
     if(object.kind === 'point'){
-      const pos = eqToObjectPosition(object.ra, object.dec, dateObj);
+      const pos = eqToObjectPosition(object, dateObj);
       panoramaParts.push(addPoint(object, pos.panorama, 'point'));
       skyParts.push(addPoint(object, pos.sky, 'point'));
       if(object.id === selectedObjectId) selectedState.set(object.id, pos);
@@ -1113,7 +1197,7 @@ function selectObject(objectId, focusPanorama=false){
   const object = objectCatalog.find(item => item.id === objectId);
   const dateObj = dateForSliderMinutes(Number(slider.value));
   if(object && focusPanorama && object.kind === 'point'){
-    const pos = eqToObjectPosition(object.ra, object.dec, dateObj);
+    const pos = eqToObjectPosition(object, dateObj);
     if(pos.panorama.visible){
       panCenterAz = norm360(pos.panorama.az);
     }
@@ -1267,6 +1351,8 @@ function moonEqApprox(dateObj){
 }
 
 function bodyAltAz(body,dateObj){
+  const stored=getStoredBodyAltAz(body,dateObj);
+  if(stored) return stored;
   const eq=body==='sun'?sunEq(dateObj):moonEqApprox(dateObj);
   return eqToAltAz(eq.ra,eq.dec,dateObj);
 }

@@ -82,6 +82,8 @@ $current = new DateTimeImmutable($date . ' 12:00:00', $tz);
 $prevDate = $current->modify('-1 day')->format('Y-m-d');
 $nextDate = $current->modify('+1 day')->format('Y-m-d');
 $displayDate = $current->format('d/m/Y');
+$astronomyData = buildBodyPositions($date, $lat, $lon);
+$bodyPositions = (isset($astronomyData['positions']) && is_array($astronomyData['positions'])) ? $astronomyData['positions'] : [];
 $sunInfo = date_sun_info($current->getTimestamp(), $lat, $lon);
 
 // Day slider: today to +2 months
@@ -107,6 +109,22 @@ function hmWithOffset($timestamp, string $date): array {
 function hhmmToMinutes(string $hhmm): int {
     if (!preg_match('/^(\d{2}):(\d{2})$/', $hhmm, $m)) return 0;
     return ((int)$m[1]) * 60 + (int)$m[2];
+}
+
+function buildBodyPositions(string $date, float $lat, float $lon): array {
+  $script = __DIR__ . '/ephemeris.py';
+  if (!is_file($script) || !function_exists('shell_exec')) {
+    return [];
+  }
+
+  $command = 'python3 ' . escapeshellarg($script) . ' ' . escapeshellarg($date) . ' ' . escapeshellarg((string)$lat) . ' ' . escapeshellarg((string)$lon);
+  $output = shell_exec($command);
+  if (!is_string($output) || trim($output) === '') {
+    return [];
+  }
+
+  $decoded = json_decode($output, true);
+  return is_array($decoded) ? $decoded : [];
 }
 function minutesToHhmm(int $minutes): string {
     $minutes %= 1440;
@@ -392,16 +410,27 @@ $sunset = hm($sunInfo['sunset'] ?? null);
 $astroEnd = hm($sunInfo['astronomical_twilight_end'] ?? null);
 $astroBegin = hm($sunInfo['astronomical_twilight_begin'] ?? null);
 // Moon
-$moonPos   = moonPosition($date);
-$moonTimes = riseSetUT($moonPos['ra'], $moonPos['dec'], $lat, $lon, $date);
-$moonRise  = ($moonTimes['rise'] !== null) ? utToLocal($moonTimes['rise'], $date) : '—';
-$moonSet   = ($moonTimes['set']  !== null) ? utToLocal($moonTimes['set'],  $date) : '—';
-// Determine if Moon set is on next day (if set time < rise time, it must be next day)
-$moonSetNextDay = false;
-if ($moonSet !== '—' && $moonRise !== '—') {
+$moonRise = isset($astronomyData['moonRise']) && is_string($astronomyData['moonRise']) ? $astronomyData['moonRise'] : '—';
+$moonSet = isset($astronomyData['moonSet']) && is_string($astronomyData['moonSet']) ? $astronomyData['moonSet'] : '—';
+$moonRiseNextDay = isset($astronomyData['moonRiseNextDay']) ? (bool)$astronomyData['moonRiseNextDay'] : false;
+$moonSetNextDay = isset($astronomyData['moonSetNextDay']) ? (bool)$astronomyData['moonSetNextDay'] : false;
+if ($moonRise === '—' || $moonSet === '—') {
+  $moonPos   = moonPosition($date);
+  $moonTimes = riseSetUT($moonPos['ra'], $moonPos['dec'], $lat, $lon, $date);
+  if ($moonRise === '—') {
+    $moonRise = ($moonTimes['rise'] !== null) ? utToLocal($moonTimes['rise'], $date) : '—';
+  }
+  if ($moonSet === '—') {
+    $moonSet = ($moonTimes['set']  !== null) ? utToLocal($moonTimes['set'],  $date) : '—';
+  }
+  if ($moonRise !== '—') {
+    $moonRiseNextDay = false;
+  }
+  if ($moonSet !== '—' && $moonRise !== '—') {
     $setMin = hhmmToMinutes($moonSet);
     $riseMin = hhmmToMinutes($moonRise);
     $moonSetNextDay = $setMin < $riseMin;
+  }
 }
 $moonIllumination = moonPhaseIllumination($date);
 
@@ -1007,7 +1036,8 @@ window.ASTRO_DATA = {
   vlRiseAz: <?= js($vlRiseAz) ?>,
   vlSetAz: <?= js($vlSetAz) ?>,
   gcRiseAz: <?= js($gcRiseAz) ?>,
-  gcSetAz: <?= js($gcSetAz) ?>
+  gcSetAz: <?= js($gcSetAz) ?>,
+  bodyPositions: <?= js($bodyPositions) ?>
 };
 </script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
