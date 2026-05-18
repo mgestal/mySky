@@ -111,6 +111,12 @@ function hhmmToMinutes(string $hhmm): int {
     return ((int)$m[1]) * 60 + (int)$m[2];
 }
 
+function eventMinutes(string $hhmm, bool $nextDay=false): ?int {
+  if (!preg_match('/^(\d{2}):(\d{2})$/', $hhmm)) return null;
+  $minutes = hhmmToMinutes($hhmm);
+  return $nextDay ? $minutes + 1440 : $minutes;
+}
+
 function buildBodyPositions(string $date, float $lat, float $lon): array {
   $script = __DIR__ . '/ephemeris.py';
   if (!is_file($script) || !function_exists('shell_exec')) {
@@ -434,6 +440,13 @@ if ($moonRise === '—' || $moonSet === '—') {
 }
 $moonIllumination = moonPhaseIllumination($date);
 
+$moonRiseEventMinutes = eventMinutes($moonRise, $moonRiseNextDay);
+$moonSetEventMinutes = eventMinutes($moonSet, $moonSetNextDay);
+$moonRiseFirst = true;
+if ($moonRiseEventMinutes !== null && $moonSetEventMinutes !== null) {
+  $moonRiseFirst = $moonRiseEventMinutes <= $moonSetEventMinutes;
+}
+
 // Dark window boundaries in UT hours
 $astroEnd_ut   = localToUT($astroEnd,   $date);
 $astroBegin_ut = localToUT($astroBegin, $date);
@@ -654,8 +667,13 @@ $vlSetAz   = 360 - $vlRiseAz;
         <table class="times">
           <tr class="orange"><td>🌅 Puesta del Sol</td><td><?= renderSliderTimeLink($sunset) ?><?= renderNextDayBadge($sunset) ?></td></tr>
           <tr><td>☀️ Salida del Sol</td><td><?= renderSliderTimeLink($sunrise) ?><?= renderNextDayBadge($sunrise) ?></td></tr>
+          <?php if ($moonRiseFirst): ?>
           <tr><td>☾ Salida de la Luna</td><td><?= renderSliderTimeLink($moonRise, $moonRiseNextDay) ?><?= renderNextDayBadge($moonRise, $moonRiseNextDay) ?></td></tr>
           <tr><td>☽ Puesta de la Luna</td><td><?= renderSliderTimeLink($moonSet, $moonSetNextDay) ?><?= renderNextDayBadge($moonSet, $moonSetNextDay) ?></td></tr>
+          <?php else: ?>
+          <tr><td>☽ Puesta de la Luna</td><td><?= renderSliderTimeLink($moonSet, $moonSetNextDay) ?><?= renderNextDayBadge($moonSet, $moonSetNextDay) ?></td></tr>
+          <tr><td>☾ Salida de la Luna</td><td><?= renderSliderTimeLink($moonRise, $moonRiseNextDay) ?><?= renderNextDayBadge($moonRise, $moonRiseNextDay) ?></td></tr>
+          <?php endif; ?>
           <tr><td>◐ Iluminación lunar</td><td><?= $moonIllumination ?>%</td></tr>
           <tr><td>◐ Fin crepúsculo astronómico</td><td><?= renderSliderTimeLink($astroEnd) ?><?= renderNextDayBadge($astroEnd) ?></td></tr>
           <tr><td>◑ Inicio crepúsculo astronómico</td><td><?= renderSliderTimeLink($astroBegin) ?><?= renderNextDayBadge($astroBegin) ?></td></tr>

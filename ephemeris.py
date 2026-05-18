@@ -40,15 +40,17 @@ def main():
         print("{}", end="")
         return 0
 
+    reference = base_date.replace(hour=12, minute=0, second=0, microsecond=0)
+    reference_utc = reference.astimezone(timezone.utc)
+
     start = base_date.replace(hour=20, minute=0, second=0, microsecond=0)
     end = (base_date + timedelta(days=1)).replace(hour=10, minute=0, second=0, microsecond=0)
-    start_utc = start.astimezone(timezone.utc)
 
     observer = ephem.Observer()
     observer.lat = str(lat)
     observer.lon = str(lon)
     observer.elevation = 0
-    observer.date = ephem.Date(start_utc.replace(tzinfo=None))
+    observer.date = ephem.Date(reference_utc.replace(tzinfo=None))
 
     moon = ephem.Moon()
     moon_rise = None
