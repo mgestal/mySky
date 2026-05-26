@@ -24,7 +24,7 @@ Visor astronomico web con cuatro modos de representacion, timeline nocturno, sel
   - Si la capa de satelite esta activa en Vista 360, `Ctrl + arrastrar` mueve el mapa y actualiza las coordenadas enviadas a Peakfinder.
   - La hora que se pasa a Peakfinder es siempre la puesta de sol calculada para el dia activo (no varía con el timeline).
   - La sincronizacion es de la app hacia Peakfinder; el iframe externo no devuelve de forma fiable sus coordenadas internas a la aplicacion.
-- Ajuste de focal simulada (n/a, 16mm, 35mm, 50mm) para Panoramica e Inclinacion.
+- Ajuste de focal simulada (n/a, 16mm, 35mm, 50mm, 200mm) para Panoramica e Inclinacion.
 - Capa de satelite superpuesta en Vista 360 (con zoom y arrastre Ctrl+drag).
 - Control de visibilidad de capas graficas desde el modal de configuracion.
 

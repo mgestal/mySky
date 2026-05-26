@@ -23,7 +23,7 @@ $normalizeHorizonSvg = static function (string $value): string {
 };
 
 $normalizeFocalPreset = static function (string $value): string {
-    return in_array($value, ['na', '16mm', '35mm', '50mm'], true) ? $value : 'na';
+    return in_array($value, ['na', '16mm', '35mm', '50mm', '200mm'], true) ? $value : 'na';
 };
 
 $normalizeHorizonOffset = static function ($value, float $fallback = 18.0): float {

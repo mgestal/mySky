@@ -50,7 +50,7 @@ if (!is_finite($horizonOffset)) {
 }
 $horizonOffset = max(-40.0, min(40.0, $horizonOffset));
 $focalPreset = is_string($loadedConfig['focalPreset'] ?? null) ? $loadedConfig['focalPreset'] : $defaultConfig['focalPreset'];
-if (!in_array($focalPreset, ['na', '16mm', '35mm', '50mm'], true)) {
+if (!in_array($focalPreset, ['na', '16mm', '35mm', '50mm', '200mm'], true)) {
   $focalPreset = $defaultConfig['focalPreset'];
 }
 $favorites = [];
@@ -820,7 +820,7 @@ $vlSetAz   = 360 - $vlRiseAz;
         <div id="viewPanorama" class="view-pane">
           <div class="sky-panel" id="skyPanel">
             <div class="panorama-toolbar">
-              <div class="panorama-help">Arrastrar cambia orientación · <strong id="panoramaHeading">180° (S)</strong></div>
+              <div class="panorama-help">Arrastrar cambia orientación · Ctrl + arrastrar vertical ajusta pitch · <strong id="panoramaHeading">180° (S)</strong> · <strong id="panoramaPitchLabel">Pitch +0.0°</strong></div>
             </div>
             <div class="sky-photo" id="skyPhoto"></div>
             <div class="sky-stars" id="skyStars" aria-hidden="true"></div>
@@ -855,6 +855,7 @@ $vlSetAz   = 360 - $vlRiseAz;
               <option value="16mm"<?= $focalPreset === '16mm' ? ' selected' : '' ?>>16mm</option>
               <option value="35mm"<?= $focalPreset === '35mm' ? ' selected' : '' ?>>35mm</option>
               <option value="50mm"<?= $focalPreset === '50mm' ? ' selected' : '' ?>>50mm</option>
+              <option value="200mm"<?= $focalPreset === '200mm' ? ' selected' : '' ?>>200mm</option>
             </select>
           </label>
           <aside class="selected-panel">
@@ -888,6 +889,7 @@ $vlSetAz   = 360 - $vlRiseAz;
                 <option value="16mm"<?= $focalPreset === '16mm' ? ' selected' : '' ?>>16mm</option>
                 <option value="35mm"<?= $focalPreset === '35mm' ? ' selected' : '' ?>>35mm</option>
                 <option value="50mm"<?= $focalPreset === '50mm' ? ' selected' : '' ?>>50mm</option>
+                <option value="200mm"<?= $focalPreset === '200mm' ? ' selected' : '' ?>>200mm</option>
               </select>
             </label>
             <div class="inclination-meta">
@@ -956,7 +958,7 @@ $vlSetAz   = 360 - $vlRiseAz;
     <aside class="right-column">
       <section class="card note planning-card">
         <h2>Planificaciones</h2>
-        <p class="planning-help">Guarda localización, fecha y hora actual.</p>
+        <p class="planning-help">Guarda localización, fecha y hora fijadas.</p>
         <div class="planning-row">
           <label for="planningName">Nombre de la planificación</label>
           <div class="planning-inline">

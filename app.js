@@ -52,6 +52,7 @@ skyPanel=document.getElementById('skyPanel'),
 skyPhoto=document.getElementById('skyPhoto'),
 skyStars=document.getElementById('skyStars'),
 panoramaHeading=document.getElementById('panoramaHeading'),
+panoramaPitchLabel=document.getElementById('panoramaPitchLabel'),
 panLeftLabel=document.getElementById('panLeftLabel'),
 panCenterLabel=document.getElementById('panCenterLabel'),
 panRightLabel=document.getElementById('panRightLabel'),
@@ -119,6 +120,11 @@ const timelineEventLabels=document.querySelectorAll('.timeline-labels [data-time
 
 let speed=1,timer=null;
 let panCenterAz=180;
+const PAN_PITCH_MIN=-20;
+const PAN_PITCH_MAX=20;
+const PAN_PITCH_DRAG_SENSITIVITY=0.08;
+const PAN_PITCH_STORAGE_KEY='astroPanPitchDegV1';
+let panPitchDeg=loadStoredPanPitch();
 let skyCenterAz=0;
 let horizonEnabled=true;
 let satelliteEnabled=false;
@@ -161,13 +167,37 @@ const mwInclinationValues=document.querySelectorAll('[data-stat="mwInclination"]
 const FULL_FRAME_SENSOR={width:36,height:24};
 
 function normalizeFocalPreset(value){
-  return ['na','16mm','35mm','50mm'].includes(value) ? value : 'na';
+  return ['na','16mm','35mm','50mm','200mm'].includes(value) ? value : 'na';
 }
 
 function normalizeHorizonOffset(value){
   const parsed=Number(value);
   if(!Number.isFinite(parsed)) return DEFAULT_HORIZON_360_PROFILE_OUTWARD_PX;
   return Math.max(-40,Math.min(40,parsed));
+}
+
+function normalizePanPitch(value){
+  const parsed=Number(value);
+  if(!Number.isFinite(parsed)) return 0;
+  return Math.max(PAN_PITCH_MIN,Math.min(PAN_PITCH_MAX,parsed));
+}
+
+function loadStoredPanPitch(){
+  try{
+    const raw=window.localStorage ? window.localStorage.getItem(PAN_PITCH_STORAGE_KEY) : null;
+    if(raw===null) return 0;
+    return normalizePanPitch(raw);
+  }catch(error){
+    return 0;
+  }
+}
+
+function saveStoredPanPitch(value){
+  try{
+    if(window.localStorage) window.localStorage.setItem(PAN_PITCH_STORAGE_KEY,String(normalizePanPitch(value)));
+  }catch(error){
+    // Ignore storage failures (private mode/quota/security restrictions).
+  }
 }
 
 const PLANNINGS_STORAGE_KEY='astroPlannerPlansV1';
@@ -666,7 +696,8 @@ function projectPanorama(az,alt){
   const d=signedAzDiff(az,panCenterAz);
   const visible=alt>0 && Math.abs(d)<=profile.hFov/2;
   const x=500+(d/(profile.hFov/2))*500;
-  const y=430-(Math.max(0,Math.min(75,alt))*profile.yScale);
+  const projectedAlt=Math.max(-25,Math.min(90,alt-panPitchDeg));
+  const y=430-(projectedAlt*profile.yScale);
   return {x,y,visible};
 }
 
@@ -813,7 +844,8 @@ function renderHorizonProfilePanorama(){
     const az=norm360(panCenterAz+d);
     const alt=getHorizonAlt(az);
     if(alt===null) continue;
-    const y=430-(Math.max(0,Math.min(75,alt))*profile.yScale);
+    const projectedAlt=Math.max(-25,Math.min(90,alt-panPitchDeg));
+    const y=430-(projectedAlt*profile.yScale);
     points.push({x,y});
   }
 
@@ -1794,6 +1826,7 @@ function renderInclinationView(dateObj,gcAA){
 
   const width=320, height=480;
   const cx=160;
+  const cy=height*0.5;
   const cameraAz=gcAA.az;
   const cameraAlt=gcAA.alt;
   const horizonY=height*0.85;
@@ -1807,7 +1840,7 @@ function renderInclinationView(dateObj,gcAA){
     const clampedAlt=Math.max(-20,Math.min(90,alt));
     return {
       x:cx + dx*(width/2),
-      y:horizonY - (clampedAlt*skyScale)
+      y:cy - ((clampedAlt-cameraAlt)*skyScale)
     };
   };
 
@@ -1876,7 +1909,7 @@ function renderInclinationView(dateObj,gcAA){
   inclMwPath.setAttribute('d',path);
 
   const gcPoint=project(gcAA.az,gcAA.alt);
-  inclGcMarker.setAttribute('transform',`translate(${(gcPoint.x-cx).toFixed(1)}, ${(gcPoint.y-240).toFixed(1)})`);
+  inclGcMarker.setAttribute('transform',`translate(${(gcPoint.x-cx).toFixed(1)}, ${(gcPoint.y-cy).toFixed(1)})`);
 
   let tiltDeg=0;
   if(nearCenter.length>=2){
@@ -1977,6 +2010,10 @@ function updatePanoramaLabels(){
     }).join('');
   }
   if(panoramaHeading) panoramaHeading.textContent=`${Math.round(center)}° (${directionName(center)})`;
+  if(panoramaPitchLabel){
+    const signed=panPitchDeg>=0?`+${panPitchDeg.toFixed(1)}`:panPitchDeg.toFixed(1);
+    panoramaPitchLabel.textContent=`Pitch ${signed}°`;
+  }
   if(skyPhoto){
     const pct=`${(center/360)*100}% center`;
     if(skyPhoto.dataset.isNight==='1'){
@@ -2304,25 +2341,35 @@ if(autoPlay && slider){
 }
 
 if(skyPanel){
-  let dragging=false,lastX=0,activePointerId=null;
+  let dragging=false,lastX=0,lastY=0,activePointerId=null,dragMode='azimuth';
   skyPanel.addEventListener('pointerdown',e=>{
     if(e.button!==0) return;
     if(e.target.closest('.selected-panel')) return;
     dragging=true;
+    dragMode=e.ctrlKey?'pitch':'azimuth';
     activePointerId=e.pointerId;
     lastX=e.clientX;
+    lastY=e.clientY;
     skyPanel.classList.add('dragging');
     skyPanel.setPointerCapture(e.pointerId);
   });
   skyPanel.addEventListener('pointermove',e=>{
     if(!dragging) return;
+    const dy=e.clientY-lastY;
     const dx=e.clientX-lastX;
     lastX=e.clientX;
-    panCenterAz=norm360(panCenterAz-dx*0.25);
+    lastY=e.clientY;
+    if(dragMode==='pitch'){
+      panPitchDeg=normalizePanPitch(panPitchDeg-dy*PAN_PITCH_DRAG_SENSITIVITY);
+      saveStoredPanPitch(panPitchDeg);
+    }else{
+      panCenterAz=norm360(panCenterAz-dx*0.25);
+    }
     queueSkyUpdate();
   });
   function endDrag(){
     dragging=false;
+    dragMode='azimuth';
     skyPanel.classList.remove('dragging');
     if(activePointerId!==null && skyPanel.hasPointerCapture(activePointerId)) skyPanel.releasePointerCapture(activePointerId);
     activePointerId=null;
