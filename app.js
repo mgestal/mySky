@@ -104,7 +104,14 @@ configAddressSearchBtn=document.getElementById('configAddressSearchBtn'),
 configStatus=document.getElementById('configStatus'),
 saveFavoriteBtn=document.getElementById('saveFavoriteBtn'),
 deleteFavoriteBtn=document.getElementById('deleteFavoriteBtn'),
-saveConfigBtn=document.getElementById('saveConfigBtn');
+saveConfigBtn=document.getElementById('saveConfigBtn'),
+planningNameInput=document.getElementById('planningName'),
+savePlanningBtn=document.getElementById('savePlanningBtn'),
+sharePlanningBtn=document.getElementById('sharePlanningBtn'),
+planningSelect=document.getElementById('planningSelect'),
+deletePlanningBtn=document.getElementById('deletePlanningBtn'),
+planningShareUrl=document.getElementById('planningShareUrl'),
+planningStatus=document.getElementById('planningStatus');
 
 const focalPresetSelects=Array.from(document.querySelectorAll('[data-focal-select]'));
 
@@ -161,6 +168,214 @@ function normalizeHorizonOffset(value){
   const parsed=Number(value);
   if(!Number.isFinite(parsed)) return DEFAULT_HORIZON_360_PROFILE_OUTWARD_PX;
   return Math.max(-40,Math.min(40,parsed));
+}
+
+const PLANNINGS_STORAGE_KEY='astroPlannerPlansV1';
+let savedPlannings=[];
+
+function clampPlanningT(value){
+  const parsed=Math.round(Number(value));
+  if(!Number.isFinite(parsed)) return 0;
+  return Math.max(-240,Math.min(600,parsed));
+}
+
+function formatPlanningTimeFromT(value){
+  const t=clampPlanningT(value);
+  const sliderValue=1440+t;
+  const mins=((sliderValue%1440)+1440)%1440;
+  const h=Math.floor(mins/60);
+  const m=mins%60;
+  return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}`;
+}
+
+function normalizePlanningEntry(plan){
+  if(!plan || typeof plan!=='object') return null;
+  const name=String(plan.name || '').trim().slice(0,80);
+  const locationName=String(plan.locationName || '').trim().slice(0,120);
+  const lat=Number(plan.lat);
+  const lon=Number(plan.lon);
+  const date=String(plan.date || '').trim();
+  const t=clampPlanningT(plan.t);
+  if(!name) return null;
+  if(!locationName) return null;
+  if(!Number.isFinite(lat) || lat<-90 || lat>90) return null;
+  if(!Number.isFinite(lon) || lon<-180 || lon>180) return null;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  return {
+    name,
+    locationName,
+    lat:Number(lat.toFixed(6)),
+    lon:Number(lon.toFixed(6)),
+    date,
+    t,
+  };
+}
+
+function loadStoredPlannings(){
+  let raw='[]';
+  try{
+    raw=localStorage.getItem(PLANNINGS_STORAGE_KEY) || '[]';
+    const parsed=JSON.parse(raw);
+    if(!Array.isArray(parsed)) return [];
+    return parsed.map(normalizePlanningEntry).filter(Boolean);
+  }catch(error){
+    console.warn('No se pudieron leer las planificaciones guardadas.',error);
+    return [];
+  }
+}
+
+function persistStoredPlannings(){
+  try{
+    localStorage.setItem(PLANNINGS_STORAGE_KEY,JSON.stringify(savedPlannings));
+  }catch(error){
+    console.warn('No se pudieron guardar las planificaciones.',error);
+  }
+}
+
+function buildPlanningUrl(data){
+  const base=new URL(window.location.href);
+  base.search='';
+  base.searchParams.set('date',String(data.date));
+  base.searchParams.set('t',String(clampPlanningT(data.t)));
+  base.searchParams.set('lat',Number(data.lat).toFixed(6));
+  base.searchParams.set('lon',Number(data.lon).toFixed(6));
+  base.searchParams.set('loc',String(data.locationName || '').trim() || LOCATION_NAME);
+  return base.toString();
+}
+
+function getCurrentPlanningData(){
+  const baseDate=(window.ASTRO_DATA&&window.ASTRO_DATA.date)?window.ASTRO_DATA.date:new Date().toISOString().slice(0,10);
+  const currentSlider=slider ? Number(slider.value) : 1440;
+  const lat=Number(LAT);
+  const lon=Number(LON);
+  const locationName=String(LOCATION_NAME || '').trim().slice(0,120);
+  if(!Number.isFinite(lat) || lat<-90 || lat>90) return null;
+  if(!Number.isFinite(lon) || lon<-180 || lon>180) return null;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(baseDate)) return null;
+  if(!locationName) return null;
+  return {
+    locationName,
+    lat:Number(lat.toFixed(6)),
+    lon:Number(lon.toFixed(6)),
+    date:baseDate,
+    t:clampPlanningT(currentSlider-1440),
+  };
+}
+
+function setPlanningStatus(message){
+  if(planningStatus) planningStatus.textContent=message;
+}
+
+function renderPlanningOptions(selectedName=''){
+  if(!planningSelect) return;
+  planningSelect.innerHTML='<option value="">Selecciona una planificación...</option>';
+  savedPlannings.forEach(plan=>{
+    const option=document.createElement('option');
+    option.value=plan.name;
+    option.textContent=`${plan.name} · ${plan.locationName} · ${plan.date} ${formatPlanningTimeFromT(plan.t)}`;
+    planningSelect.appendChild(option);
+  });
+  if(selectedName && savedPlannings.some(plan=>plan.name===selectedName)){
+    planningSelect.value=selectedName;
+  }
+}
+
+function findMatchingPlanningName(){
+  const current=getCurrentPlanningData();
+  if(!current) return '';
+  const match=savedPlannings.find(plan=>
+    plan.locationName===current.locationName &&
+    plan.date===current.date &&
+    plan.t===current.t &&
+    Math.abs(plan.lat-current.lat)<1e-6 &&
+    Math.abs(plan.lon-current.lon)<1e-6
+  );
+  return match ? match.name : '';
+}
+
+function applyPlanningByName(name){
+  const targetName=String(name || '').trim();
+  if(!targetName) return;
+  const plan=savedPlannings.find(item=>item.name===targetName);
+  if(!plan){
+    setPlanningStatus('La planificación seleccionada no existe.');
+    return;
+  }
+  const url=buildPlanningUrl(plan);
+  window.location.href=url;
+}
+
+function saveCurrentPlanning(){
+  const inputName=planningNameInput ? planningNameInput.value.trim().slice(0,80) : '';
+  if(!inputName){
+    setPlanningStatus('Indica un nombre para la planificación.');
+    return;
+  }
+  const current=getCurrentPlanningData();
+  if(!current){
+    setPlanningStatus('No se pudo leer la planificación actual.');
+    return;
+  }
+  const plan={...current,name:inputName};
+  const existingIndex=savedPlannings.findIndex(item=>item.name.toLowerCase()===inputName.toLowerCase());
+  if(existingIndex>=0){
+    savedPlannings[existingIndex]=plan;
+  }else{
+    savedPlannings.push(plan);
+  }
+  savedPlannings.sort((a,b)=>a.name.localeCompare(b.name,'es'));
+  persistStoredPlannings();
+  renderPlanningOptions(plan.name);
+  if(planningNameInput) planningNameInput.value=plan.name;
+  setPlanningStatus(`Planificación guardada: ${plan.name}`);
+}
+
+function deleteSelectedPlanning(){
+  const selectedName=planningSelect ? String(planningSelect.value || '').trim() : '';
+  if(!selectedName){
+    setPlanningStatus('Selecciona una planificación para eliminar.');
+    return;
+  }
+  const idx=savedPlannings.findIndex(item=>item.name===selectedName);
+  if(idx<0){
+    setPlanningStatus('No se encontró la planificación seleccionada.');
+    return;
+  }
+  if(!window.confirm(`¿Seguro que quieres eliminar la planificación "${selectedName}"?`)) return;
+  savedPlannings.splice(idx,1);
+  persistStoredPlannings();
+  renderPlanningOptions();
+  if(planningNameInput) planningNameInput.value='';
+  setPlanningStatus(`Planificación eliminada: ${selectedName}`);
+}
+
+async function shareCurrentPlanning(){
+  const current=getCurrentPlanningData();
+  if(!current){
+    setPlanningStatus('No se pudo generar la URL de planificación.');
+    return;
+  }
+  const shareUrl=buildPlanningUrl(current);
+  if(planningShareUrl) planningShareUrl.textContent=shareUrl;
+  let copied=false;
+  if(navigator.clipboard && typeof navigator.clipboard.writeText==='function'){
+    try{
+      await navigator.clipboard.writeText(shareUrl);
+      copied=true;
+    }catch(error){
+      copied=false;
+    }
+  }
+  setPlanningStatus(copied ? 'URL generada y copiada al portapapeles.' : 'URL generada. Cópiala desde el campo mostrado.');
+}
+
+function initPlannings(){
+  savedPlannings=loadStoredPlannings();
+  const selectedName=findMatchingPlanningName();
+  renderPlanningOptions(selectedName);
+  if(planningNameInput && selectedName){
+    planningNameInput.value=selectedName;
+  }
 }
 
 function focalToFov(focalMm,sensorSizeMm){
@@ -1021,7 +1236,16 @@ async function saveConfiguration(){
     updateTerrainView();
 
     if(configStatus) configStatus.textContent='Configuración guardada. Recargando cálculos...';
-    window.location.reload();
+    const reloadUrl=new URL(window.location.href);
+    reloadUrl.searchParams.delete('lat');
+    reloadUrl.searchParams.delete('lon');
+    reloadUrl.searchParams.delete('loc');
+    if(window.ASTRO_DATA?.date) reloadUrl.searchParams.set('date',String(window.ASTRO_DATA.date));
+    if(slider){
+      const t=Math.round(Number(slider.value)-1440);
+      reloadUrl.searchParams.set('t',String(t));
+    }
+    window.location.href=reloadUrl.toString();
   }catch(error){
     if(configStatus) configStatus.textContent=`Error al guardar: ${error.message}`;
   }finally{
@@ -2035,8 +2259,13 @@ if(daySlider){
     selectedDate.setDate(selectedDate.getDate()+offset);
     const newDateStr=selectedDate.toISOString().slice(0,10);
     const currentTime=slider?Number(slider.value):1650;
-    const minutes=currentTime-1440;
-    window.location.href=`?date=${newDateStr}&t=${minutes}`;
+    const t=currentTime-1440;
+    const currentPlan=getCurrentPlanningData();
+    if(currentPlan){
+      window.location.href=buildPlanningUrl({...currentPlan,date:newDateStr,t});
+    }else{
+      window.location.href=`?date=${newDateStr}&t=${t}`;
+    }
   });
 }
 
@@ -2182,6 +2411,26 @@ if(saveFavoriteBtn){
 if(deleteFavoriteBtn){
   deleteFavoriteBtn.addEventListener('click',deleteFavoriteLocation);
 }
+if(savePlanningBtn){
+  savePlanningBtn.addEventListener('click',saveCurrentPlanning);
+}
+if(sharePlanningBtn){
+  sharePlanningBtn.addEventListener('click',shareCurrentPlanning);
+}
+if(deletePlanningBtn){
+  deletePlanningBtn.addEventListener('click',deleteSelectedPlanning);
+}
+if(planningSelect){
+  planningSelect.addEventListener('change',()=>applyPlanningByName(planningSelect.value));
+}
+if(planningNameInput){
+  planningNameInput.addEventListener('keydown',event=>{
+    if(event.key==='Enter'){
+      event.preventDefault();
+      saveCurrentPlanning();
+    }
+  });
+}
 if(configFavoritesSelect){
   configFavoritesSelect.addEventListener('change',()=>applyFavoriteSelection(configFavoritesSelect.value));
 }
@@ -2280,6 +2529,7 @@ setSatelliteLayerEnabled(localStorage.getItem('satelliteLayer360')==='1');
 })();
 
 setView(localStorage.getItem('selectedView')||'360');
+initPlannings();
 updateTerrainView();
 updateTimelineLabelPositions();
 updateTimelineSegments();

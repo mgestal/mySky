@@ -26,6 +26,20 @@ if ($lat < -90 || $lat > 90) $lat = 43.37;
 if ($lon < -180 || $lon > 180) $lon = -8.41;
 $locationName = isset($loadedConfig['locationName']) ? trim((string)$loadedConfig['locationName']) : 'A Coruña';
 if ($locationName === '') $locationName = 'A Coruña';
+
+// Optional location override from share URL
+$queryLatRaw = $_GET['lat'] ?? null;
+$queryLonRaw = $_GET['lon'] ?? null;
+$queryLat = (is_scalar($queryLatRaw) && is_numeric((string)$queryLatRaw)) ? (float)$queryLatRaw : null;
+$queryLon = (is_scalar($queryLonRaw) && is_numeric((string)$queryLonRaw)) ? (float)$queryLonRaw : null;
+if ($queryLat !== null && $queryLon !== null && $queryLat >= -90 && $queryLat <= 90 && $queryLon >= -180 && $queryLon <= 180) {
+  $lat = $queryLat;
+  $lon = $queryLon;
+}
+$queryLocationName = isset($_GET['loc']) && is_scalar($_GET['loc']) ? trim((string)$_GET['loc']) : '';
+if ($queryLocationName !== '') {
+  $locationName = substr($queryLocationName, 0, 120);
+}
 $horizonSvg = is_string($loadedConfig['horizonSvg'] ?? null) ? $loadedConfig['horizonSvg'] : $defaultConfig['horizonSvg'];
 if ($horizonSvg === '') {
   $horizonSvg = $defaultConfig['horizonSvg'];
@@ -74,8 +88,9 @@ if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
     $date = date('Y-m-d');
 }
 
-$timeParam = (int)($_GET['t'] ?? 0);
-$timeParam = max(0, min(600, $timeParam));
+$timeParamRaw = $_GET['t'] ?? 0;
+$timeParam = is_scalar($timeParamRaw) ? (int)$timeParamRaw : 0;
+$timeParam = max(-240, min(600, $timeParam));
 $sliderValue = 1440 + $timeParam;
 
 $current = new DateTimeImmutable($date . ' 12:00:00', $tz);
@@ -93,6 +108,13 @@ $dayRangeMax = (int)$maxDateObj->diff($todayDateObj)->format('%a');
 $dayOffsetSigned = (int)$todayDateObj->diff($current)->format('%r%a');
 $dayOffset = max(0, min($dayRangeMax, $dayOffsetSigned));
 $dayThumbDate = $current->format('d/m');
+$locationUrlParams = [
+  'lat' => number_format($lat, 6, '.', ''),
+  'lon' => number_format($lon, 6, '.', ''),
+  'loc' => $locationName,
+];
+$prevDateUrl = '?' . http_build_query(array_merge(['date' => $prevDate], $locationUrlParams));
+$nextDateUrl = '?' . http_build_query(array_merge(['date' => $nextDate], $locationUrlParams));
 
 function hm($timestamp): string {
     if ($timestamp === false || $timestamp === true || $timestamp === null) return '—';
@@ -638,6 +660,19 @@ $vlSetAz   = 360 - $vlRiseAz;
 .time-jump-link{color:#8fc8ff;text-decoration:none;border-bottom:1px dashed rgba(143,200,255,.55);padding-bottom:1px;font-weight:900}
 .time-jump-link:hover,.time-jump-link:focus-visible{color:#c8e7ff;border-bottom-color:#c8e7ff;outline:none}
 .time-next-day{color:#32d4ff;font-weight:bold}
+.planning-card{display:grid;gap:10px}
+.planning-help{margin:0;color:#cedaeb;line-height:1.45}
+.planning-row{display:grid;gap:6px}
+.planning-inline{display:grid;grid-template-columns:minmax(0,1fr) 44px;gap:8px;align-items:end}
+.planning-row label{font-size:12px;color:#9eb1cc;font-weight:800;text-transform:uppercase;letter-spacing:.04em}
+.planning-row input,.planning-row select{appearance:none;-webkit-appearance:none;background:#081220;color:#eef7ff;border:1px solid #52657e;border-radius:8px;padding:10px 11px;font-weight:700;min-width:0}
+.planning-actions{display:flex;gap:8px;flex-wrap:wrap}
+.planning-btn{background:#18324f;border:1px solid #2f5c8c;color:#dce7f5;border-radius:8px;padding:10px 12px;font-weight:900;cursor:pointer}
+.planning-btn.warn{background:#3b1f24;border-color:#7f3a44;color:#ffdbe0}
+.planning-icon-btn{width:44px;height:42px;display:inline-flex;align-items:center;justify-content:center;padding:0;font-size:18px;line-height:1}
+.planning-share-url{font-size:12px;color:#9eb1cc;word-break:break-all;min-height:18px}
+.planning-status{font-size:12px;color:#9eb1cc;min-height:18px}
+@media(max-width:640px){.planning-inline{grid-template-columns:minmax(0,1fr) 40px}.planning-icon-btn{width:40px;height:40px;font-size:17px}}
 @media(max-width:900px){.terrain-frame{height:460px}}
 @media(max-width:640px){.view-toggle button{padding:7px 5px;font-size:10px}}
 </style>
@@ -649,9 +684,12 @@ $vlSetAz   = 360 - $vlRiseAz;
     <form method="get" class="date-form">
       <label for="date">Fecha:</label>
       <input id="date" class="date-input" type="date" name="date" value="<?= htmlspecialchars($date) ?>" required>
+      <input type="hidden" name="lat" value="<?= htmlspecialchars(number_format($lat, 6, '.', '')) ?>">
+      <input type="hidden" name="lon" value="<?= htmlspecialchars(number_format($lon, 6, '.', '')) ?>">
+      <input type="hidden" name="loc" value="<?= htmlspecialchars($locationName) ?>">
       <button type="button" class="calendar-btn" onclick="openCalendar()" title="Abrir calendario">📅</button>
-      <a class="daybtn" href="?date=<?= htmlspecialchars($prevDate) ?>" title="Día anterior">←</a>
-      <a class="daybtn" href="?date=<?= htmlspecialchars($nextDate) ?>" title="Día siguiente">→</a>
+      <a class="daybtn" href="<?= htmlspecialchars($prevDateUrl) ?>" title="Día anterior">←</a>
+      <a class="daybtn" href="<?= htmlspecialchars($nextDateUrl) ?>" title="Día siguiente">→</a>
       <noscript><button type="submit">Actualizar</button></noscript>
       <div class="header-icons">
         <button type="button" id="headerManualBtn" class="header-icon-btn" title="Manual de usuario">📖</button>
@@ -916,6 +954,31 @@ $vlSetAz   = 360 - $vlRiseAz;
 
     </main>
     <aside class="right-column">
+      <section class="card note planning-card">
+        <h2>Planificaciones</h2>
+        <p class="planning-help">Guarda localización, fecha y hora actual.</p>
+        <div class="planning-row">
+          <label for="planningName">Nombre de la planificación</label>
+          <div class="planning-inline">
+            <input id="planningName" type="text" maxlength="80" placeholder="Ej. Vía Láctea Monte Xalo">
+            <button type="button" id="savePlanningBtn" class="planning-btn planning-icon-btn" title="Guardar planificación" aria-label="Guardar planificación">💾</button>
+          </div>
+        </div>
+        <div class="planning-row">
+          <label for="planningSelect">Planificaciones guardadas</label>
+          <div class="planning-inline">
+            <select id="planningSelect">
+              <option value="">Selecciona una planificación...</option>
+            </select>
+            <button type="button" id="deletePlanningBtn" class="planning-btn planning-icon-btn warn" title="Eliminar planificación" aria-label="Eliminar planificación">🗑️</button>
+          </div>
+        </div>
+        <div class="planning-actions">
+          <button type="button" id="sharePlanningBtn" class="planning-btn">Compartir planificación</button>
+        </div>
+        <div id="planningShareUrl" class="planning-share-url"></div>
+        <div id="planningStatus" class="planning-status"></div>
+      </section>
       <section class="card note conditions-card">
         <h2>Condiciones actuales (<?= htmlspecialchars($locationName) ?>)</h2>
         <div class="weather weather-current">
