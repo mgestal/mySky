@@ -114,6 +114,8 @@ deletePlanningBtn=document.getElementById('deletePlanningBtn'),
 planningShareUrl=document.getElementById('planningShareUrl'),
 planningStatus=document.getElementById('planningStatus');
 
+const panoramaOverlaySvg=document.querySelector('#viewPanorama svg.sky-overlay');
+
 const focalPresetSelects=Array.from(document.querySelectorAll('[data-focal-select]'));
 
 const timelineEventLabels=document.querySelectorAll('.timeline-labels [data-time]');
@@ -1810,6 +1812,9 @@ function renderInclinationView(dateObj,gcAA){
   const beforeRise=gcRiseSliderValue!==null && val<gcRiseSliderValue;
   const afterSet=gcSetSliderValue!==null && val>=gcSetSliderValue;
   const gcVisibleNow=!(beforeRise || afterSet);
+  const cameraAlt=gcAA.alt;
+  const skyScale=getProjectionProfile().inclination.yScale;
+  renderInclinationAltitudeAxis(cameraAlt,skyScale);
   
   // Buscar o crear el overlay de "No visible"
   let noVisibleOverlay=document.getElementById('inclNoVisibleOverlay');
@@ -1850,19 +1855,18 @@ function renderInclinationView(dateObj,gcAA){
   const cx=160;
   const cy=height*0.5;
   const cameraAz=gcAA.az;
-  const cameraAlt=gcAA.alt;
   const horizonY=height*0.85;
   const skyTopY=24;
   const profile=getProjectionProfile().inclination;
   const hFov=profile.hFov;
-  const skyScale=profile.yScale;
+  const skyScaleView=profile.yScale;
 
   const project=(az,alt)=>{
     const dx=signedAzDiff(az,cameraAz)/(hFov/2);
     const clampedAlt=Math.max(-20,Math.min(90,alt));
     return {
       x:cx + dx*(width/2),
-      y:cy - ((clampedAlt-cameraAlt)*skyScale)
+      y:cy - ((clampedAlt-cameraAlt)*skyScaleView)
     };
   };
 
@@ -2045,6 +2049,76 @@ function updatePanoramaLabels(){
       skyPhoto.style.backgroundPosition=pct;
     }
   }
+}
+
+function altitudeTickStepForFov(verticalFovDeg){
+  if(verticalFovDeg<=18) return 2;
+  if(verticalFovDeg<=34) return 5;
+  return 10;
+}
+
+function renderPanoramaAltitudeAxis(){
+  if(!panoramaOverlaySvg) return;
+  const profile=getProjectionProfile().panorama;
+  const verticalFov=350/profile.yScale;
+  const step=altitudeTickStepForFov(verticalFov);
+  const axisX=18;
+
+  let axisGroup=document.getElementById('panoramaAltitudeAxis');
+  if(!axisGroup){
+    axisGroup=document.createElementNS('http://www.w3.org/2000/svg','g');
+    axisGroup.id='panoramaAltitudeAxis';
+    panoramaOverlaySvg.appendChild(axisGroup);
+  }
+
+  let html='';
+  html += `<line x1="${axisX}" y1="24" x2="${axisX}" y2="500" stroke="rgba(210,230,250,.75)" stroke-width="1.2"/>`;
+
+  for(let alt=0; alt<=90; alt+=step){
+    const y=430-((alt-panPitchDeg)*profile.yScale);
+    if(y<20 || y>505) continue;
+    html += `<line x1="${axisX}" y1="${y.toFixed(1)}" x2="${(axisX+10).toFixed(1)}" y2="${y.toFixed(1)}" stroke="rgba(210,230,250,.82)" stroke-width="1"/>`;
+    html += `<text x="${(axisX+14).toFixed(1)}" y="${(y+5).toFixed(1)}" fill="#d7e8fb" font-size="14" font-weight="900">${alt}°</text>`;
+  }
+
+  const y0=430-((0-panPitchDeg)*profile.yScale);
+  if(y0>=20 && y0<=505){
+    html += `<text x="${(axisX+46).toFixed(1)}" y="${(y0-7).toFixed(1)}" fill="#8fc8ff" font-size="12" font-weight="900">nivel mar</text>`;
+  }
+
+  axisGroup.innerHTML=html;
+}
+
+function renderInclinationAltitudeAxis(cameraAlt,skyScale){
+  if(!inclinationSvg) return;
+  const verticalFov=(480*0.85-24)/skyScale;
+  const step=altitudeTickStepForFov(verticalFov);
+  const axisX=16;
+  const cy=240;
+
+  let axisGroup=document.getElementById('inclAltitudeAxis');
+  if(!axisGroup){
+    axisGroup=document.createElementNS('http://www.w3.org/2000/svg','g');
+    axisGroup.id='inclAltitudeAxis';
+    inclinationSvg.appendChild(axisGroup);
+  }
+
+  let html='';
+  html += `<line x1="${axisX}" y1="24" x2="${axisX}" y2="456" stroke="rgba(210,230,250,.78)" stroke-width="1.2"/>`;
+
+  for(let alt=0; alt<=90; alt+=step){
+    const y=cy-((alt-cameraAlt)*skyScale);
+    if(y<20 || y>460) continue;
+    html += `<line x1="${axisX}" y1="${y.toFixed(1)}" x2="${(axisX+10).toFixed(1)}" y2="${y.toFixed(1)}" stroke="rgba(210,230,250,.84)" stroke-width="1"/>`;
+    html += `<text x="${(axisX+14).toFixed(1)}" y="${(y+5).toFixed(1)}" fill="#d7e8fb" font-size="14" font-weight="900">${alt}°</text>`;
+  }
+
+  const y0=cy-((0-cameraAlt)*skyScale);
+  if(y0>=20 && y0<=460){
+    html += `<text x="${(axisX+50).toFixed(1)}" y="${(y0-7).toFixed(1)}" fill="#8fc8ff" font-size="12" font-weight="900">nivel mar</text>`;
+  }
+
+  axisGroup.innerHTML=html;
 }
 
 function updateSky(){
@@ -2236,6 +2310,7 @@ function updateSky(){
 
   renderObjectLayers(dateObj);
   renderHorizonProfilePanorama();
+  renderPanoramaAltitudeAxis();
   updatePanoramaLabels();
   updateDirections360();
 }

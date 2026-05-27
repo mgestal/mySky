@@ -672,9 +672,14 @@ $vlSetAz   = 360 - $vlRiseAz;
 .planning-icon-btn{width:44px;height:42px;display:inline-flex;align-items:center;justify-content:center;padding:0;font-size:18px;line-height:1}
 .planning-share-url{font-size:12px;color:#9eb1cc;word-break:break-all;min-height:18px}
 .planning-status{font-size:12px;color:#9eb1cc;min-height:18px}
+.panorama-tools-row{display:flex;align-items:stretch;justify-content:space-between;gap:10px;margin-top:10px;margin-bottom:10px}
+.panorama-tools-row .focal-control-panorama{margin:0;flex:0 0 auto}
+.panorama-info-card{flex:1 1 auto;min-width:0;display:flex;align-items:center;padding:8px 11px;border:1px solid rgba(80,120,170,.7);border-radius:8px;background:rgba(8,17,30,.72);backdrop-filter:blur(4px);color:#dce9fb;font-size:13px;font-weight:700;line-height:1.35}
+.panorama-info-card strong{color:var(--cyan)}
 @media(max-width:640px){.planning-inline{grid-template-columns:minmax(0,1fr) 40px}.planning-icon-btn{width:40px;height:40px;font-size:17px}}
 @media(max-width:900px){.terrain-frame{height:460px}}
 @media(max-width:640px){.view-toggle button{padding:7px 5px;font-size:10px}}
+@media(max-width:900px){.panorama-tools-row{flex-direction:column;align-items:stretch}.panorama-tools-row .focal-control-panorama{width:100%;justify-content:space-between}.panorama-info-card{font-size:12px}}
 </style>
 </head>
 <body>
@@ -819,9 +824,6 @@ $vlSetAz   = 360 - $vlRiseAz;
 
         <div id="viewPanorama" class="view-pane">
           <div class="sky-panel" id="skyPanel">
-            <div class="panorama-toolbar">
-              <div class="panorama-help">Arrastrar cambia orientación · Ctrl + arrastrar vertical ajusta pitch · <strong id="panoramaHeading">180° (S)</strong> · <strong id="panoramaPitchLabel">Pitch +0.0°</strong></div>
-            </div>
             <div class="sky-photo" id="skyPhoto"></div>
             <div class="sky-stars" id="skyStars" aria-hidden="true"></div>
             <div class="panorama-ground-cover" aria-hidden="true"></div>
@@ -848,16 +850,19 @@ $vlSetAz   = 360 - $vlRiseAz;
               <g id="gcMarker" class="svg-marker violet-m"><path d="M515 305 l0 28 M501 319 l28 0"/><circle cx="515" cy="319" r="11"/><text x="470" y="285">Centro Galáctico</text></g>
             </svg>
           </div>
-          <label class="focal-control focal-control-panorama">
-            Focal simulada
-            <select class="focal-preset-select" data-focal-select>
-              <option value="na"<?= $focalPreset === 'na' ? ' selected' : '' ?>>n/a</option>
-              <option value="16mm"<?= $focalPreset === '16mm' ? ' selected' : '' ?>>16mm</option>
-              <option value="35mm"<?= $focalPreset === '35mm' ? ' selected' : '' ?>>35mm</option>
-              <option value="50mm"<?= $focalPreset === '50mm' ? ' selected' : '' ?>>50mm</option>
-              <option value="200mm"<?= $focalPreset === '200mm' ? ' selected' : '' ?>>200mm</option>
-            </select>
-          </label>
+          <div class="panorama-tools-row">
+            <label class="focal-control focal-control-panorama">
+              Focal simulada
+              <select class="focal-preset-select" data-focal-select>
+                <option value="na"<?= $focalPreset === 'na' ? ' selected' : '' ?>>n/a</option>
+                <option value="16mm"<?= $focalPreset === '16mm' ? ' selected' : '' ?>>16mm</option>
+                <option value="35mm"<?= $focalPreset === '35mm' ? ' selected' : '' ?>>35mm</option>
+                <option value="50mm"<?= $focalPreset === '50mm' ? ' selected' : '' ?>>50mm</option>
+                <option value="200mm"<?= $focalPreset === '200mm' ? ' selected' : '' ?>>200mm</option>
+              </select>
+            </label>
+            <div class="panorama-info-card">Arrastrar cambia orientación · Ctrl + arrastrar vertical ajusta pitch · <strong id="panoramaHeading">180° (S)</strong> · <strong id="panoramaPitchLabel">Pitch +0.0°</strong></div>
+          </div>
           <aside class="selected-panel">
         </div>
 
