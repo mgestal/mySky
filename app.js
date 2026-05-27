@@ -200,6 +200,22 @@ function saveStoredPanPitch(value){
   }
 }
 
+function getUrlPanPitch(){
+  try{
+    const params=new URLSearchParams(window.location.search || '');
+    if(!params.has('pitch')) return null;
+    return normalizePanPitch(params.get('pitch'));
+  }catch(error){
+    return null;
+  }
+}
+
+const urlPanPitch=getUrlPanPitch();
+if(urlPanPitch!==null){
+  panPitchDeg=urlPanPitch;
+  saveStoredPanPitch(panPitchDeg);
+}
+
 const PLANNINGS_STORAGE_KEY='astroPlannerPlansV1';
 let savedPlannings=[];
 
@@ -226,6 +242,7 @@ function normalizePlanningEntry(plan){
   const lon=Number(plan.lon);
   const date=String(plan.date || '').trim();
   const t=clampPlanningT(plan.t);
+  const pitch=normalizePanPitch(plan.pitch ?? 0);
   if(!name) return null;
   if(!locationName) return null;
   if(!Number.isFinite(lat) || lat<-90 || lat>90) return null;
@@ -238,6 +255,7 @@ function normalizePlanningEntry(plan){
     lon:Number(lon.toFixed(6)),
     date,
     t,
+    pitch,
   };
 }
 
@@ -270,6 +288,7 @@ function buildPlanningUrl(data){
   base.searchParams.set('lat',Number(data.lat).toFixed(6));
   base.searchParams.set('lon',Number(data.lon).toFixed(6));
   base.searchParams.set('loc',String(data.locationName || '').trim() || LOCATION_NAME);
+  base.searchParams.set('pitch',String(normalizePanPitch(data.pitch ?? panPitchDeg).toFixed(1)));
   return base.toString();
 }
 
@@ -289,6 +308,7 @@ function getCurrentPlanningData(){
     lon:Number(lon.toFixed(6)),
     date:baseDate,
     t:clampPlanningT(currentSlider-1440),
+    pitch:normalizePanPitch(panPitchDeg),
   };
 }
 
@@ -302,7 +322,8 @@ function renderPlanningOptions(selectedName=''){
   savedPlannings.forEach(plan=>{
     const option=document.createElement('option');
     option.value=plan.name;
-    option.textContent=`${plan.name} · ${plan.locationName} · ${plan.date} ${formatPlanningTimeFromT(plan.t)}`;
+    const pitchLabel=plan.pitch>=0?`+${plan.pitch.toFixed(1)}`:plan.pitch.toFixed(1);
+    option.textContent=`${plan.name} · ${plan.locationName} · ${plan.date} ${formatPlanningTimeFromT(plan.t)} · pitch ${pitchLabel}°`;
     planningSelect.appendChild(option);
   });
   if(selectedName && savedPlannings.some(plan=>plan.name===selectedName)){
@@ -317,6 +338,7 @@ function findMatchingPlanningName(){
     plan.locationName===current.locationName &&
     plan.date===current.date &&
     plan.t===current.t &&
+    Math.abs((plan.pitch ?? 0)-(current.pitch ?? 0))<0.05 &&
     Math.abs(plan.lat-current.lat)<1e-6 &&
     Math.abs(plan.lon-current.lon)<1e-6
   );
