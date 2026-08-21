@@ -647,10 +647,26 @@ $vlSetAz   = 360 - $vlRiseAz;
 @media(max-width:1200px){.selected-panel dl{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:1050px){.layout{grid-template-columns:1fr!important}.bottom-grid{grid-template-columns:1fr}}
 @media(max-width:900px){.forecast-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:640px){.selected-panel dl{grid-template-columns:1fr}.forecast-grid{grid-template-columns:1fr}}
+@media(max-width:640px){.selected-panel dl{grid-template-columns:1fr}.forecast-grid{grid-template-columns:1fr}.config-menu{left:0;right:auto;min-width:min(220px,calc(100vw - 20px));width:min(220px,calc(100vw - 20px))}.config-view-tabs{flex-direction:column}.config-view-tab{width:100%}}
 .header-icons{display:flex;gap:8px;align-items:center;margin-left:12px}
+.header-config-wrap{position:relative}
+.header-address-search{display:flex;align-items:center;gap:8px;max-width:320px;width:min(32vw,320px);margin-left:8px}
+.header-address-search input{flex:1;appearance:none;-webkit-appearance:none;background:#081220;color:#eef7ff;border:1px solid #52657e;border-radius:8px;padding:9px 10px;font-weight:700;min-width:0}
+.header-address-search button{background:#18324f;border:1px solid #2f5c8c;color:#dce7f5;border-radius:8px;padding:9px 10px;font-weight:900;cursor:pointer}
 .header-icon-btn{background:transparent;border:none;font-size:20px;cursor:pointer;padding:4px 8px;border-radius:6px;transition:all 0.15s ease}
 .header-icon-btn:hover{background:rgba(255,255,255,.1)}
+.config-menu{position:absolute;top:calc(100% + 8px);right:0;display:none;grid-template-columns:1fr;gap:8px;min-width:220px;padding:8px;background:rgba(8,17,30,.96);border:1px solid var(--line);border-radius:10px;box-shadow:0 18px 40px rgba(0,0,0,.35);z-index:10}
+.config-menu.open{display:grid}
+.config-menu button{width:100%;text-align:left;background:#102033;border:1px solid #2b4260;color:#dce7f5;border-radius:8px;padding:10px 12px;font-weight:800;cursor:pointer}
+.config-menu button:hover{background:#17314e}
+.config-view-tabs{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;border-bottom:1px solid var(--line);padding-bottom:8px}
+.config-view-tab{appearance:none;-webkit-appearance:none;background:#102033;border:1px solid #2b4260;color:#dce7f5;border-radius:8px;padding:10px 14px;font-weight:900;cursor:pointer}
+.config-view-tab.active{background:#18324f;border-color:#2f5c8c;color:#eef7ff;box-shadow:inset 0 0 0 1px rgba(143,200,255,.2)}
+.config-view{display:none}
+.config-view.active{display:block}
+.location-name-dialog{max-width:440px;width:min(440px,100%)}
+.location-name-dialog .config-fields{gap:14px}
+.location-name-dialog .config-fields-actions{margin-top:4px}
 .view-toggle{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;width:min(560px,100%)}
 .view-toggle button{padding:8px 8px;font-size:9px;line-height:1.1;white-space:nowrap;min-width:0}
 .terrain-stage{margin-top:16px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#071120}
@@ -696,9 +712,22 @@ $vlSetAz   = 360 - $vlRiseAz;
       <a class="daybtn" href="<?= htmlspecialchars($prevDateUrl) ?>" title="Día anterior">←</a>
       <a class="daybtn" href="<?= htmlspecialchars($nextDateUrl) ?>" title="Día siguiente">→</a>
       <noscript><button type="submit">Actualizar</button></noscript>
+      <div class="header-address-search">
+        <input id="headerAddressSearch" type="search" placeholder="Buscar dirección" autocomplete="off" aria-label="Buscar dirección">
+        <button type="button" id="headerAddressSearchBtn" aria-label="Buscar dirección">Buscar</button>
+      </div>
       <div class="header-icons">
         <button type="button" id="headerManualBtn" class="header-icon-btn" title="Manual de usuario">📖</button>
-        <button type="button" id="headerConfigBtn" class="header-icon-btn" title="Configuración">⚙️</button>
+        <div class="header-config-wrap">
+          <button type="button" id="headerConfigBtn" class="header-icon-btn" title="Configuración">⚙️</button>
+          <div id="configActionMenu" class="config-menu" role="menu" aria-hidden="true">
+            <button type="button" id="saveCurrentLocationAction" role="menuitem">Guardar ubicación actual</button>
+            <button type="button" id="saveCurrentPlanningAction" role="menuitem">Guardar la planificación actual</button>
+            <button type="button" id="openLocationsConfigAction" role="menuitem">Ubicaciones...</button>
+            <button type="button" id="openPlanningManagerAction" role="menuitem">Planificaciones...</button>
+            <button type="button" id="openVisualizationConfigAction" role="menuitem">Visualización...</button>
+          </div>
+        </div>
       </div>
     </form>
   </header>
@@ -961,29 +990,17 @@ $vlSetAz   = 360 - $vlRiseAz;
 
     </main>
     <aside class="right-column">
+      <section class="card note favorite-card">
+        <h2>Ubicaciones favoritas</h2>
+        <select id="favoriteLocationSelect">
+          <option value="">Seleccionar ubicación</option>
+        </select>
+      </section>
       <section class="card note planning-card">
         <h2>Planificaciones</h2>
-        <p class="planning-help">Guarda localización, fecha y hora fijadas.</p>
-        <div class="planning-row">
-          <label for="planningName">Nombre de la planificación</label>
-          <div class="planning-inline">
-            <input id="planningName" type="text" maxlength="80" placeholder="Ej. Vía Láctea Monte Xalo">
-            <button type="button" id="savePlanningBtn" class="planning-btn planning-icon-btn" title="Guardar planificación" aria-label="Guardar planificación">💾</button>
-          </div>
-        </div>
-        <div class="planning-row">
-          <label for="planningSelect">Planificaciones guardadas</label>
-          <div class="planning-inline">
-            <select id="planningSelect">
-              <option value="">Selecciona una planificación...</option>
-            </select>
-            <button type="button" id="deletePlanningBtn" class="planning-btn planning-icon-btn warn" title="Eliminar planificación" aria-label="Eliminar planificación">🗑️</button>
-          </div>
-        </div>
-        <div class="planning-actions">
-          <button type="button" id="sharePlanningBtn" class="planning-btn">Compartir planificación</button>
-        </div>
-        <div id="planningShareUrl" class="planning-share-url"></div>
+        <select id="planningSelect">
+          <option value="">Seleccionar planificación...</option>
+        </select>
         <div id="planningStatus" class="planning-status"></div>
       </section>
       <section class="card note conditions-card">
@@ -1032,69 +1049,143 @@ $vlSetAz   = 360 - $vlRiseAz;
 <div id="configModal" class="modal-backdrop" aria-hidden="true">
   <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="configModalTitle">
     <div class="modal-head">
-      <h3 id="configModalTitle">Configuración de ubicación y horizonte</h3>
+      <h3 id="configModalTitle">Ubicaciones</h3>
       <div class="modal-head-actions">
         <button type="button" id="saveConfigBtn" class="modal-head-btn">Aceptar</button>
         <button type="button" id="closeConfigModal" class="modal-close modal-head-btn">Cerrar</button>
       </div>
     </div>
-    <div class="config-grid">
-      <div class="config-map-block">
-        <div id="configMap" class="config-map" aria-label="Mapa para seleccionar coordenadas"></div>
-        <div class="config-search-row">
-          <input id="configAddressSearch" type="text" placeholder="Buscar dirección (ej. Torre de Hércules, A Coruña)">
-          <button type="button" id="configAddressSearchBtn">Buscar</button>
+    <div class="config-view-tabs" aria-label="Secciones de configuración">
+      <button type="button" data-config-view="locations" class="config-view-tab active">Ubicaciones</button>
+      <button type="button" data-config-view="visualization" class="config-view-tab">Visualización</button>
+    </div>
+    <div id="configLocationsView" class="config-view active">
+      <div class="config-grid">
+        <div class="config-map-block">
+          <div id="configMap" class="config-map" aria-label="Mapa para seleccionar coordenadas"></div>
+          <div class="config-search-row">
+            <input id="configAddressSearch" type="text" placeholder="Buscar dirección (ej. Torre de Hércules, A Coruña)">
+            <button type="button" id="configAddressSearchBtn">Buscar</button>
+          </div>
         </div>
-      </div>
-      <div class="config-fields">
-        <label>
-          Localizaciones favoritas
-          <select id="configFavoritesSelect">
-            <option value="">Selecciona una favorita...</option>
-            <?php foreach ($favorites as $favorite): ?>
-                      <option value='<?= htmlspecialchars(json_encode($favorite, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), ENT_QUOTES, 'UTF-8') ?>'><?= htmlspecialchars($favorite['locationName']) ?> · <?= htmlspecialchars((string)$favorite['lat']) ?> </option>
-            <?php endforeach; ?>
-          </select>
-          <div class="config-hint">Las favoritas pueden guardar también su perfil de horizonte.</div>
-        </label>
-        <label>
-          Nombre de la ubicación
-          <input id="configLocationName" type="text" maxlength="80" value="<?= htmlspecialchars($locationName) ?>">
-        </label>
-        <label>
-          Latitud
-          <input id="configLat" type="number" min="-90" max="90" step="0.000001" value="<?= htmlspecialchars((string)$lat) ?>">
-        </label>
-        <label>
-          Longitud
-          <input id="configLon" type="number" min="-180" max="180" step="0.000001" value="<?= htmlspecialchars((string)$lon) ?>">
-        </label>
-        <label>
-          Horizonte (SILUETA.svg http://peakfinder.com)
-          <input id="configSvgFile" type="file" accept=".svg,image/svg+xml">
-          <div id="configCurrentHorizonHint" class="config-hint">Horizonte actual: <?= htmlspecialchars((string)$horizonSvg) ?></div>
-        </label>
-        <label>
-          Offset
-          <input id="configHorizonOffset" type="number" min="-40" max="40" step="0.1" value="<?= htmlspecialchars((string)round($horizonOffset, 2)) ?>">
-          <div class="config-hint">Desplazamiento radial del perfil 360 para alinear terreno y horizonte.</div>
-        </label>
-        <div class="config-status" id="configStatus">Haz clic en el mapa para elegir coordenadas.</div>
-        <div class="config-fields-actions">
-          <button type="button" id="saveFavoriteBtn" class="config-secondary-btn">Guardar favorito</button>
-          <button type="button" id="deleteFavoriteBtn" class="config-secondary-btn">Eliminar favorito</button>
+        <div class="config-fields">
+          <label>
+            Localizaciones favoritas
+            <select id="configFavoritesSelect">
+              <option value="">Selecciona una favorita...</option>
+              <?php foreach ($favorites as $favorite): ?>
+                        <option value='<?= htmlspecialchars(json_encode($favorite, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES), ENT_QUOTES, 'UTF-8') ?>'><?= htmlspecialchars($favorite['locationName']) ?> · <?= htmlspecialchars((string)$favorite['lat']) ?> </option>
+              <?php endforeach; ?>
+            </select>
+            <div class="config-hint">Las favoritas pueden guardar también su perfil de horizonte.</div>
+          </label>
+          <label>
+            Nombre de la ubicación
+            <input id="configLocationName" type="text" maxlength="80" value="<?= htmlspecialchars($locationName) ?>">
+          </label>
+          <label>
+            Latitud
+            <input id="configLat" type="number" min="-90" max="90" step="0.000001" value="<?= htmlspecialchars((string)$lat) ?>">
+          </label>
+          <label>
+            Longitud
+            <input id="configLon" type="number" min="-180" max="180" step="0.000001" value="<?= htmlspecialchars((string)$lon) ?>">
+          </label>
+          <label>
+            Horizonte (SILUETA.svg http://peakfinder.com)
+            <input id="configSvgFile" type="file" accept=".svg,image/svg+xml">
+            <div id="configCurrentHorizonHint" class="config-hint">Horizonte actual: <?= htmlspecialchars((string)$horizonSvg) ?></div>
+          </label>
+          <label>
+            Offset
+            <input id="configHorizonOffset" type="number" min="-40" max="40" step="0.1" value="<?= htmlspecialchars((string)round($horizonOffset, 2)) ?>">
+            <div class="config-hint">Desplazamiento radial del perfil 360 para alinear terreno y horizonte.</div>
+          </label>
+          <div class="config-status" id="configStatus">Haz clic en el mapa para elegir coordenadas.</div>
+          <div class="config-fields-actions">
+            <button type="button" id="saveFavoriteBtn" class="config-secondary-btn">Guardar favorito</button>
+            <button type="button" id="deleteFavoriteBtn" class="config-secondary-btn">Eliminar favorito</button>
+          </div>
         </div>
       </div>
     </div>
-    <div class="config-vis-section">
-      <h4>Visibilidad en gráficas</h4>
-      <div class="config-vis-grid">
-        <label class="config-vis-label"><input type="checkbox" id="visGcMarkers" checked> Marcadores CG (salida/ocultación)</label>
-        <label class="config-vis-label"><input type="checkbox" id="visSunMarkers" checked> Marcadores Sol (salida/puesta)</label>
-        <label class="config-vis-label"><input type="checkbox" id="visSunPath" checked> Arco recorrido Sol</label>
-        <label class="config-vis-label"><input type="checkbox" id="visMoonMarkers" checked> Marcadores Luna (salida/puesta)</label>
-        <label class="config-vis-label"><input type="checkbox" id="visVlMarkers" checked> Marcadores VL (salida/ocultación)</label>
-        <label class="config-vis-label"><input type="checkbox" id="visAutoSpeed" checked> Controles de animación (Auto / Velocidad)</label>
+    <div id="configVisualizationView" class="config-view">
+      <div class="config-vis-section">
+        <h4>Visibilidad en gráficas</h4>
+        <div class="config-vis-grid">
+          <label class="config-vis-label"><input type="checkbox" id="visGcMarkers" checked> Marcadores CG (salida/ocultación)</label>
+          <label class="config-vis-label"><input type="checkbox" id="visSunMarkers" checked> Marcadores Sol (salida/puesta)</label>
+          <label class="config-vis-label"><input type="checkbox" id="visSunPath" checked> Arco recorrido Sol</label>
+          <label class="config-vis-label"><input type="checkbox" id="visMoonMarkers" checked> Marcadores Luna (salida/puesta)</label>
+          <label class="config-vis-label"><input type="checkbox" id="visVlMarkers" checked> Marcadores VL (salida/ocultación)</label>
+          <label class="config-vis-label"><input type="checkbox" id="visAutoSpeed" checked> Controles de animación (Auto / Velocidad)</label>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="saveLocationNameModal" class="modal-backdrop" aria-hidden="true">
+  <div class="modal-card location-name-dialog" role="dialog" aria-modal="true" aria-labelledby="saveLocationNameTitle">
+    <div class="modal-head">
+      <h3 id="saveLocationNameTitle">Guardar ubicación actual</h3>
+      <div class="modal-head-actions">
+        <button type="button" id="cancelSaveLocationNameBtn" class="modal-close modal-head-btn">Cerrar</button>
+      </div>
+    </div>
+    <div class="config-fields">
+      <label>
+        Nombre de la ubicación
+        <input id="saveCurrentLocationNameInput" type="text" maxlength="80" value="<?= htmlspecialchars($locationName) ?>">
+      </label>
+      <div class="config-fields-actions">
+        <button type="button" id="confirmSaveLocationNameBtn" class="config-secondary-btn">Guardar</button>
+        <button type="button" id="cancelSaveLocationNameAction" class="config-secondary-btn">Cancelar</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="planningManagerModal" class="modal-backdrop" aria-hidden="true">
+  <div class="modal-card location-name-dialog" role="dialog" aria-modal="true" aria-labelledby="planningManagerTitle">
+    <div class="modal-head">
+      <h3 id="planningManagerTitle">Planificaciones</h3>
+      <div class="modal-head-actions">
+        <button type="button" id="closePlanningManagerModal" class="modal-close modal-head-btn">Cerrar</button>
+      </div>
+    </div>
+    <div class="config-fields">
+      <label>
+        Selecciona una planificación
+        <select id="planningManagerSelect">
+          <option value="">Selecciona una planificación...</option>
+        </select>
+      </label>
+      <div class="config-fields-actions">
+        <button type="button" id="renamePlanningBtn" class="config-secondary-btn">Renombrar</button>
+        <button type="button" id="deletePlanningManagerBtn" class="config-secondary-btn">Borrar</button>
+        <button type="button" id="sharePlanningManagerBtn" class="config-secondary-btn">Compartir</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="planningRenameModal" class="modal-backdrop" aria-hidden="true">
+  <div class="modal-card location-name-dialog" role="dialog" aria-modal="true" aria-labelledby="planningRenameTitle">
+    <div class="modal-head">
+      <h3 id="planningRenameTitle">Renombrar planificación</h3>
+      <div class="modal-head-actions">
+        <button type="button" id="cancelPlanningRenameBtn" class="modal-close modal-head-btn">Cerrar</button>
+      </div>
+    </div>
+    <div class="config-fields">
+      <label>
+        Nuevo nombre
+        <input id="planningRenameInput" type="text" maxlength="80" value="">
+      </label>
+      <div class="config-fields-actions">
+        <button type="button" id="confirmPlanningRenameBtn" class="config-secondary-btn">Guardar</button>
+        <button type="button" id="cancelPlanningRenameAction" class="config-secondary-btn">Cancelar</button>
       </div>
     </div>
   </div>

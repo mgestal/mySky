@@ -102,6 +102,10 @@ configHorizonOffsetInput=document.getElementById('configHorizonOffset'),
 configCurrentHorizonHint=document.getElementById('configCurrentHorizonHint'),
 configAddressSearchInput=document.getElementById('configAddressSearch'),
 configAddressSearchBtn=document.getElementById('configAddressSearchBtn'),
+headerAddressSearchInput=document.getElementById('headerAddressSearch'),
+headerAddressSearchBtn=document.getElementById('headerAddressSearchBtn'),
+locationTitleEl=document.getElementById('locationTitle'),
+locationSubtitleEl=document.getElementById('locationSubtitle'),
 configStatus=document.getElementById('configStatus'),
 saveFavoriteBtn=document.getElementById('saveFavoriteBtn'),
 deleteFavoriteBtn=document.getElementById('deleteFavoriteBtn'),
@@ -112,7 +116,32 @@ sharePlanningBtn=document.getElementById('sharePlanningBtn'),
 planningSelect=document.getElementById('planningSelect'),
 deletePlanningBtn=document.getElementById('deletePlanningBtn'),
 planningShareUrl=document.getElementById('planningShareUrl'),
-planningStatus=document.getElementById('planningStatus');
+planningStatus=document.getElementById('planningStatus'),
+favoriteLocationSelect=document.getElementById('favoriteLocationSelect'),
+planningManagerModal=document.getElementById('planningManagerModal'),
+planningManagerSelect=document.getElementById('planningManagerSelect'),
+renamePlanningBtn=document.getElementById('renamePlanningBtn'),
+deletePlanningManagerBtn=document.getElementById('deletePlanningManagerBtn'),
+sharePlanningManagerBtn=document.getElementById('sharePlanningManagerBtn'),
+closePlanningManagerModalBtn=document.getElementById('closePlanningManagerModal'),
+planningRenameModal=document.getElementById('planningRenameModal'),
+planningRenameInput=document.getElementById('planningRenameInput'),
+confirmPlanningRenameBtn=document.getElementById('confirmPlanningRenameBtn'),
+cancelPlanningRenameBtn=document.getElementById('cancelPlanningRenameBtn'),
+cancelPlanningRenameAction=document.getElementById('cancelPlanningRenameAction'),
+headerConfigBtn=document.getElementById('headerConfigBtn'),
+configActionMenu=document.getElementById('configActionMenu'),
+configModalTitle=document.getElementById('configModalTitle'),
+saveCurrentLocationAction=document.getElementById('saveCurrentLocationAction'),
+saveCurrentPlanningAction=document.getElementById('saveCurrentPlanningAction'),
+openLocationsConfigAction=document.getElementById('openLocationsConfigAction'),
+openPlanningManagerAction=document.getElementById('openPlanningManagerAction'),
+openVisualizationConfigAction=document.getElementById('openVisualizationConfigAction'),
+saveLocationNameModal=document.getElementById('saveLocationNameModal'),
+saveCurrentLocationNameInput=document.getElementById('saveCurrentLocationNameInput'),
+confirmSaveLocationNameBtn=document.getElementById('confirmSaveLocationNameBtn'),
+cancelSaveLocationNameBtn=document.getElementById('cancelSaveLocationNameBtn'),
+cancelSaveLocationNameAction=document.getElementById('cancelSaveLocationNameAction');
 
 const panoramaOverlaySvg=document.querySelector('#viewPanorama svg.sky-overlay');
 
@@ -261,10 +290,25 @@ function normalizePlanningEntry(plan){
   };
 }
 
+function getStorageForPlannings(){
+  const candidates=[window.localStorage, window.sessionStorage].filter(Boolean);
+  return candidates.find(storage => {
+    try {
+      const testKey='__astro_storage_probe__';
+      storage.setItem(testKey, '1');
+      storage.removeItem(testKey);
+      return true;
+    } catch (error) {
+      return false;
+    }
+  }) || null;
+}
+
 function loadStoredPlannings(){
   let raw='[]';
+  const storage=getStorageForPlannings();
   try{
-    raw=localStorage.getItem(PLANNINGS_STORAGE_KEY) || '[]';
+    raw=(storage ? storage.getItem(PLANNINGS_STORAGE_KEY) : null) || '[]';
     const parsed=JSON.parse(raw);
     if(!Array.isArray(parsed)) return [];
     return parsed.map(normalizePlanningEntry).filter(Boolean);
@@ -276,7 +320,8 @@ function loadStoredPlannings(){
 
 function persistStoredPlannings(){
   try{
-    localStorage.setItem(PLANNINGS_STORAGE_KEY,JSON.stringify(savedPlannings));
+    const primary=getStorageForPlannings();
+    if(primary) primary.setItem(PLANNINGS_STORAGE_KEY,JSON.stringify(savedPlannings));
   }catch(error){
     console.warn('No se pudieron guardar las planificaciones.',error);
   }
@@ -319,17 +364,34 @@ function setPlanningStatus(message){
 }
 
 function renderPlanningOptions(selectedName=''){
-  if(!planningSelect) return;
-  planningSelect.innerHTML='<option value="">Selecciona una planificación...</option>';
-  savedPlannings.forEach(plan=>{
-    const option=document.createElement('option');
-    option.value=plan.name;
-    const pitchLabel=plan.pitch>=0?`+${plan.pitch.toFixed(1)}`:plan.pitch.toFixed(1);
-    option.textContent=`${plan.name} · ${plan.locationName} · ${plan.date} ${formatPlanningTimeFromT(plan.t)} · pitch ${pitchLabel}°`;
-    planningSelect.appendChild(option);
+  const selectors=[planningSelect, planningManagerSelect].filter(Boolean);
+  selectors.forEach(select => {
+    const currentValue=select.value || selectedName || '';
+    select.innerHTML='<option value="">Seleccionar planificación</option>';
+    savedPlannings.forEach(plan=>{
+      const option=document.createElement('option');
+      option.value=plan.name;
+      const pitchLabel=plan.pitch>=0?`+${plan.pitch.toFixed(1)}`:plan.pitch.toFixed(1);
+      option.textContent=`${plan.name} · ${plan.locationName} · ${plan.date} ${formatPlanningTimeFromT(plan.t)} · pitch ${pitchLabel}°`;
+      select.appendChild(option);
+    });
+    if(currentValue && savedPlannings.some(plan=>plan.name===currentValue)){
+      select.value=currentValue;
+    }
   });
-  if(selectedName && savedPlannings.some(plan=>plan.name===selectedName)){
-    planningSelect.value=selectedName;
+
+  if(favoriteLocationSelect){
+    const currentFav=favoriteLocationSelect.value;
+    favoriteLocationSelect.innerHTML='<option value="">Seleccionar ubicación</option>';
+    FAVORITE_LOCATIONS.forEach(favorite => {
+      const option=document.createElement('option');
+      option.value=JSON.stringify(favorite);
+      option.textContent=`${favorite.locationName} · ${Number(favorite.lat).toFixed(6)}, ${Number(favorite.lon).toFixed(6)}`;
+      favoriteLocationSelect.appendChild(option);
+    });
+    if(currentFav && [...favoriteLocationSelect.options].some(opt => opt.value === currentFav)){
+      favoriteLocationSelect.value=currentFav;
+    }
   }
 }
 
@@ -359,10 +421,17 @@ function applyPlanningByName(name){
   window.location.href=url;
 }
 
-function saveCurrentPlanning(){
-  const inputName=planningNameInput ? planningNameInput.value.trim().slice(0,80) : '';
-  if(!inputName){
-    setPlanningStatus('Indica un nombre para la planificación.');
+function saveCurrentPlanning({suggestedName, silent=false}={}){
+  const inputName=(suggestedName !== undefined ? String(suggestedName).trim() : (planningNameInput ? planningNameInput.value.trim() : '')).slice(0,80);
+  const generatedName=inputName || (() => {
+    const current=getCurrentPlanningData();
+    if(!current) return '';
+    return `${current.date} - ${current.locationName}`;
+  })();
+  const finalName=generatedName.trim();
+
+  if(!finalName){
+    setPlanningStatus('No se pudo generar un nombre para la planificación.');
     return;
   }
   const current=getCurrentPlanningData();
@@ -370,8 +439,8 @@ function saveCurrentPlanning(){
     setPlanningStatus('No se pudo leer la planificación actual.');
     return;
   }
-  const plan={...current,name:inputName};
-  const existingIndex=savedPlannings.findIndex(item=>item.name.toLowerCase()===inputName.toLowerCase());
+  const plan={...current,name:finalName};
+  const existingIndex=savedPlannings.findIndex(item=>item.name.toLowerCase()===finalName.toLowerCase());
   if(existingIndex>=0){
     savedPlannings[existingIndex]=plan;
   }else{
@@ -381,11 +450,12 @@ function saveCurrentPlanning(){
   persistStoredPlannings();
   renderPlanningOptions(plan.name);
   if(planningNameInput) planningNameInput.value=plan.name;
-  setPlanningStatus(`Planificación guardada: ${plan.name}`);
+  if(!silent) setPlanningStatus(`Planificación guardada: ${plan.name}`);
+  return plan.name;
 }
 
-function deleteSelectedPlanning(){
-  const selectedName=planningSelect ? String(planningSelect.value || '').trim() : '';
+function deleteSelectedPlanning(selectedNameOverride=''){
+  const selectedName=(selectedNameOverride || (planningSelect ? String(planningSelect.value || '').trim() : '') || (planningManagerSelect ? String(planningManagerSelect.value || '').trim() : '')).trim();
   if(!selectedName){
     setPlanningStatus('Selecciona una planificación para eliminar.');
     return;
@@ -400,11 +470,12 @@ function deleteSelectedPlanning(){
   persistStoredPlannings();
   renderPlanningOptions();
   if(planningNameInput) planningNameInput.value='';
+  if(planningManagerSelect) planningManagerSelect.value='';
   setPlanningStatus(`Planificación eliminada: ${selectedName}`);
 }
 
-async function shareCurrentPlanning(){
-  const current=getCurrentPlanningData();
+async function shareCurrentPlanning(currentPlanOverride=null){
+  const current=currentPlanOverride || getCurrentPlanningData();
   if(!current){
     setPlanningStatus('No se pudo generar la URL de planificación.');
     return;
@@ -421,6 +492,20 @@ async function shareCurrentPlanning(){
     }
   }
   setPlanningStatus(copied ? 'URL generada y copiada al portapapeles.' : 'URL generada. Cópiala desde el campo mostrado.');
+  return shareUrl;
+}
+
+async function loadFavoriteLocationsFallback(){
+  if(FAVORITE_LOCATIONS.length) return;
+  try{
+    const response=await fetch('config.json',{cache:'no-store'});
+    if(!response.ok) return;
+    const data=await response.json();
+    const favorites=Array.isArray(data?.favorites) ? data.favorites : [];
+    if(favorites.length) syncFavoriteLocations(favorites);
+  }catch(error){
+    console.warn('No se pudo recargar la lista de ubicaciones favoritas desde config.json.',error);
+  }
 }
 
 function initPlannings(){
@@ -429,6 +514,83 @@ function initPlannings(){
   renderPlanningOptions(selectedName);
   if(planningNameInput && selectedName){
     planningNameInput.value=selectedName;
+  }
+  if(favoriteLocationSelect){
+    favoriteLocationSelect.value='';
+  }
+  void loadFavoriteLocationsFallback();
+}
+
+function openPlanningManagerModal(){
+  if(!planningManagerModal) return;
+  renderPlanningOptions();
+  planningManagerModal.classList.add('open');
+  planningManagerModal.setAttribute('aria-hidden','false');
+}
+
+function closePlanningManagerModal(){
+  if(!planningManagerModal) return;
+  planningManagerModal.classList.remove('open');
+  planningManagerModal.setAttribute('aria-hidden','true');
+  if(planningManagerSelect) planningManagerSelect.value='';
+}
+
+function openPlanningRenameModal(){
+  if(!planningRenameModal || !planningManagerSelect) return;
+  const selected=planningManagerSelect.value;
+  if(!selected){
+    setPlanningStatus('Selecciona una planificación para renombrarla.');
+    return;
+  }
+  if(planningRenameInput) planningRenameInput.value=selected;
+  planningRenameModal.classList.add('open');
+  planningRenameModal.setAttribute('aria-hidden','false');
+}
+
+function closePlanningRenameModal(){
+  if(!planningRenameModal) return;
+  planningRenameModal.classList.remove('open');
+  planningRenameModal.setAttribute('aria-hidden','true');
+  if(planningRenameInput) planningRenameInput.value='';
+}
+
+function renameSelectedPlanning(){
+  const currentName=planningManagerSelect ? String(planningManagerSelect.value || '').trim() : '';
+  const nextName=planningRenameInput ? planningRenameInput.value.trim().slice(0,80) : '';
+  if(!currentName || !nextName){
+    setPlanningStatus('Selecciona una planificación y escribe el nuevo nombre.');
+    return;
+  }
+  const target=savedPlannings.find(plan => plan.name === currentName);
+  if(!target){
+    setPlanningStatus('No se encontró la planificación seleccionada.');
+    return;
+  }
+  const duplicate=savedPlannings.find(plan => plan.name.toLowerCase() === nextName.toLowerCase() && plan.name !== currentName);
+  if(duplicate){
+    setPlanningStatus('Ya existe otra planificación con ese nombre.');
+    return;
+  }
+  target.name=nextName;
+  persistStoredPlannings();
+  renderPlanningOptions(nextName);
+  closePlanningRenameModal();
+  setPlanningStatus(`Planificación renombrada: ${nextName}`);
+}
+
+function openFavoriteSelection(rawValue){
+  if(!rawValue) return;
+  try{
+    const favorite=JSON.parse(rawValue);
+    const lat=Number(favorite.lat);
+    const lon=Number(favorite.lon);
+    const locationName=String(favorite.locationName || '').trim();
+    if(!locationName || !Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('Favorita inválida');
+    applyLocationSelection(lat,lon,locationName);
+    if(LOCATION_NAME !== locationName) LOCATION_NAME = locationName;
+    setPlanningStatus(`Ubicación cargada: ${locationName}`);
+  }catch(error){
+    setPlanningStatus('No se pudo cargar la ubicación favorita.');
   }
 }
 
@@ -1001,7 +1163,7 @@ function syncFavoriteLocations(favorites){
   if(!configFavoritesSelect) return;
 
   const currentValue=configFavoritesSelect.value;
-  configFavoritesSelect.innerHTML='<option value="">Selecciona una favorita...</option>';
+  configFavoritesSelect.innerHTML='<option value="">Seleccionar ubicación</option>';
   FAVORITE_LOCATIONS.forEach(favorite => {
     const option=document.createElement('option');
     option.value=JSON.stringify(favorite);
@@ -1057,10 +1219,85 @@ function applyFavoriteSelection(rawValue){
   }
 }
 
-function openConfigModal(){
+function formatCoordinateLabel(lat, lon){
+  const latAbs=Math.abs(lat);
+  const lonAbs=Math.abs(lon);
+  const latCard=lat >= 0 ? 'N' : 'S';
+  const lonCard=lon >= 0 ? 'E' : 'O';
+  return `${latAbs.toFixed(4)}° ${latCard}, ${lonAbs.toFixed(4)}° ${lonCard}`;
+}
+
+function updateLocationHeaderDisplay(){
+  if(locationTitleEl) locationTitleEl.textContent=LOCATION_NAME;
+  if(locationSubtitleEl) locationSubtitleEl.textContent=formatCoordinateLabel(LAT, LON);
+  document.title=`MySky @ ${LOCATION_NAME}`;
+}
+
+function syncLocationUrl(lat, lon, name){
+  try{
+    const url=new URL(window.location.href);
+    url.searchParams.set('lat', Number(lat).toFixed(6));
+    url.searchParams.set('lon', Number(lon).toFixed(6));
+    url.searchParams.set('loc', String(name || LOCATION_NAME || '').trim().slice(0,120) || 'Ubicación');
+    window.history.replaceState({}, '', url);
+  }catch(error){
+    console.warn('No se pudo actualizar la URL de ubicación.', error);
+  }
+}
+
+function applyLocationSelection(lat, lon, name){
+  const nextLat=Number(lat);
+  const nextLon=Number(lon);
+  const nextName=String(name || '').trim();
+  if(!Number.isFinite(nextLat) || nextLat<-90 || nextLat>90 || !Number.isFinite(nextLon) || nextLon<-180 || nextLon>180){
+    return false;
+  }
+
+  LAT=nextLat;
+  LON=nextLon;
+  LOCATION_NAME=nextName || LOCATION_NAME;
+  terrainOverrideLocation=null;
+  setTerrainBaseLocation(LAT,LON,LOCATION_NAME);
+  if(configLatInput) configLatInput.value=LAT.toFixed(6);
+  if(configLonInput) configLonInput.value=LON.toFixed(6);
+  if(configLocationNameInput) configLocationNameInput.value=LOCATION_NAME;
+  if(satelliteMap && satelliteEnabled) satelliteMap.setView([LAT,LON],satelliteMap.getZoom()||15);
+  if(window.ASTRO_DATA){
+    window.ASTRO_DATA.lat=LAT;
+    window.ASTRO_DATA.lon=LON;
+    window.ASTRO_DATA.locationName=LOCATION_NAME;
+  }
+  syncLocationUrl(LAT, LON, LOCATION_NAME);
+  updateLocationHeaderDisplay();
+  updateTerrainView(LAT,LON,LOCATION_NAME);
+  loadHorizonProfile();
+  queueSkyUpdate();
+  return true;
+}
+
+function setConfigView(view){
+  const target=view === 'visualization' ? 'visualization' : 'locations';
+  const tabs=document.querySelectorAll('[data-config-view]');
+  const panels=document.querySelectorAll('.config-view');
+  tabs.forEach(tab=>{
+    const active=tab.dataset.configView===target;
+    tab.classList.toggle('active', active);
+    tab.setAttribute('aria-selected', active ? 'true' : 'false');
+  });
+  panels.forEach(panel => {
+    const active=panel.id === (target === 'visualization' ? 'configVisualizationView' : 'configLocationsView');
+    panel.classList.toggle('active', active);
+  });
+  if(configModalTitle){
+    configModalTitle.textContent = target === 'visualization' ? 'Visualización' : 'Ubicaciones';
+  }
+}
+
+function openConfigModal(view='locations'){
   if(!configModal) return;
   configModal.classList.add('open');
   configModal.setAttribute('aria-hidden','false');
+  setConfigView(view);
 
   if(configLatInput) configLatInput.value=String(LAT.toFixed(6));
   if(configLonInput) configLonInput.value=String(LON.toFixed(6));
@@ -1149,6 +1386,50 @@ async function saveFavoriteLocation(){
   }
 }
 
+function openSaveLocationNameDialog(){
+  if(!saveLocationNameModal || !saveCurrentLocationNameInput) return;
+  const suggestedName=String(LOCATION_NAME || configLocationNameInput?.value || 'Ubicación').trim() || 'Ubicación';
+  saveCurrentLocationNameInput.value=suggestedName;
+  saveCurrentLocationNameInput.focus();
+  saveCurrentLocationNameInput.select();
+  saveLocationNameModal.classList.add('open');
+  saveLocationNameModal.setAttribute('aria-hidden','false');
+}
+
+function closeSaveLocationNameDialog(){
+  if(!saveLocationNameModal) return;
+  saveLocationNameModal.classList.remove('open');
+  saveLocationNameModal.setAttribute('aria-hidden','true');
+}
+
+async function saveCurrentLocationAsFavorite(){
+  if(!saveCurrentLocationNameInput) return;
+  const suggestedName=String(LOCATION_NAME || configLocationNameInput?.value || 'Ubicación').trim() || 'Ubicación';
+  const locationName=String(saveCurrentLocationNameInput.value || suggestedName).trim() || suggestedName;
+
+  closeSaveLocationNameDialog();
+
+  const formData=new FormData();
+  formData.append('action','save_favorite');
+  formData.append('locationName',locationName);
+  formData.append('lat',String(LAT));
+  formData.append('lon',String(LON));
+  formData.append('currentHorizonSvg',PEAKFINDER_FILE);
+  formData.append('horizonOffset',String(normalizeHorizonOffset(HORIZON_360_PROFILE_OUTWARD_PX)));
+
+  if(configStatus) configStatus.textContent='Guardando ubicación actual...';
+  try{
+    const response=await fetch('save_config.php',{method:'POST',body:formData});
+    const data=await response.json();
+    if(!response.ok || !data.ok) throw new Error(data && data.error ? data.error : 'No se pudo guardar la ubicación actual');
+    syncFavoriteLocations(data.config.favorites || FAVORITE_LOCATIONS);
+    if(configLocationNameInput) configLocationNameInput.value=locationName;
+    if(configStatus) configStatus.textContent=`Ubicación guardada: ${locationName}`;
+  }catch(error){
+    if(configStatus) configStatus.textContent=`Error al guardar ubicación: ${error.message}`;
+  }
+}
+
 async function deleteFavoriteLocation(){
   if(!configFavoritesSelect || !deleteFavoriteBtn) return;
   if(!configFavoritesSelect.value){
@@ -1199,11 +1480,26 @@ function closeConfigModal(){
   if(!configModal) return;
   configModal.classList.remove('open');
   configModal.setAttribute('aria-hidden','true');
+  closeConfigActionMenu();
+}
+
+function toggleConfigActionMenu(forceState){
+  if(!configActionMenu || !headerConfigBtn) return;
+  const nextState=typeof forceState === 'boolean' ? forceState : !configActionMenu.classList.contains('open');
+  configActionMenu.classList.toggle('open', nextState);
+  configActionMenu.setAttribute('aria-hidden', nextState ? 'false' : 'true');
+}
+
+function closeConfigActionMenu(){
+  if(!configActionMenu) return;
+  configActionMenu.classList.remove('open');
+  configActionMenu.setAttribute('aria-hidden','true');
 }
 
 async function searchAddressAndMoveMap(){
-  if(!configAddressSearchInput) return;
-  const q=configAddressSearchInput.value.trim();
+  const sourceInput=configAddressSearchInput;
+  if(!sourceInput) return;
+  const q=sourceInput.value.trim();
   if(!q){
     if(configStatus) configStatus.textContent='Escribe una dirección para buscar.';
     return;
@@ -1224,7 +1520,7 @@ async function searchAddressAndMoveMap(){
     if(configLatInput) configLatInput.value=lat.toFixed(6);
     if(configLonInput) configLonInput.value=lon.toFixed(6);
     if(configLocationNameInput && !configLocationNameInput.value.trim()){
-      configLocationNameInput.value=String(hit.display_name || q).slice(0,80);
+      configLocationNameInput.value=String(q).slice(0,80);
     }
 
     if(configMap){
@@ -1234,6 +1530,38 @@ async function searchAddressAndMoveMap(){
     if(configStatus) configStatus.textContent=`Dirección encontrada: ${lat.toFixed(6)}, ${lon.toFixed(6)}`;
   }catch(error){
     if(configStatus) configStatus.textContent=`No se pudo geolocalizar la dirección: ${error.message}`;
+  }
+}
+
+async function searchAddressInHeader(){
+  if(!headerAddressSearchInput) return;
+  const q=headerAddressSearchInput.value.trim();
+  if(!q){
+    headerAddressSearchInput.focus();
+    return;
+  }
+
+  headerAddressSearchInput.disabled=true;
+  try{
+    const url=`https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${encodeURIComponent(q)}`;
+    const response=await fetch(url,{headers:{'Accept':'application/json'}});
+    const data=await response.json();
+    if(!Array.isArray(data) || !data.length) throw new Error('No se encontraron resultados');
+
+    const hit=data[0];
+    const lat=Number(hit.lat);
+    const lon=Number(hit.lon);
+    if(!Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('Resultado inválido');
+
+    const nextName=String(q).slice(0,80);
+    const applied=applyLocationSelection(lat,lon,nextName);
+    if(!applied) throw new Error('Coordenadas inválidas');
+    headerAddressSearchInput.value='';
+  }catch(error){
+    headerAddressSearchInput.focus();
+    headerAddressSearchInput.setAttribute('placeholder', `No se pudo buscar: ${error.message}`);
+  }finally{
+    headerAddressSearchInput.disabled=false;
   }
 }
 
@@ -2521,6 +2849,13 @@ if(skySvg360){
   skySvg360.addEventListener('pointerup',endDrag360);
   skySvg360.addEventListener('pointercancel',endDrag360);
   skySvg360.addEventListener('lostpointercapture',endDrag360);
+  skySvg360.addEventListener('wheel',event=>{
+    if(!event.ctrlKey || !satelliteEnabled || !satelliteMap) return;
+    event.preventDefault();
+    const delta = event.deltaY < 0 ? 1 : -1;
+    const nextZoom = Math.min(19, Math.max(2, satelliteMap.getZoom() + delta));
+    satelliteMap.setZoom(nextZoom);
+  },{passive:false});
   window.addEventListener('pointerup',endDrag360);
   window.addEventListener('blur',endDrag360);
   window.addEventListener('keydown',e=>{ if(e.key==='Control') updateSky360Cursor(true); });
@@ -2533,10 +2868,66 @@ if(openConfigModalBtn){
 if(closeConfigModalBtn){
   closeConfigModalBtn.addEventListener('click',closeConfigModal);
 }
-const headerConfigBtn=document.getElementById('headerConfigBtn');
 const headerManualBtn=document.getElementById('headerManualBtn');
 if(headerConfigBtn){
-  headerConfigBtn.addEventListener('click',openConfigModal);
+  headerConfigBtn.addEventListener('click',event=>{
+    event.stopPropagation();
+    toggleConfigActionMenu();
+  });
+}
+if(saveCurrentLocationAction){
+  saveCurrentLocationAction.addEventListener('click',()=>{
+    closeConfigActionMenu();
+    openSaveLocationNameDialog();
+  });
+}
+if(saveCurrentPlanningAction){
+  saveCurrentPlanningAction.addEventListener('click',()=>{
+    closeConfigActionMenu();
+    const generatedName = (() => {
+      const current = getCurrentPlanningData();
+      return current ? `${current.date} - ${current.locationName}` : '';
+    })();
+    saveCurrentPlanning({ suggestedName: generatedName, silent: false });
+  });
+}
+if(openPlanningManagerAction){
+  openPlanningManagerAction.addEventListener('click',()=>{
+    closeConfigActionMenu();
+    openPlanningManagerModal();
+  });
+}
+if(confirmSaveLocationNameBtn){
+  confirmSaveLocationNameBtn.addEventListener('click',saveCurrentLocationAsFavorite);
+}
+if(cancelSaveLocationNameBtn){
+  cancelSaveLocationNameBtn.addEventListener('click',closeSaveLocationNameDialog);
+}
+if(cancelSaveLocationNameAction){
+  cancelSaveLocationNameAction.addEventListener('click',closeSaveLocationNameDialog);
+}
+if(saveCurrentLocationNameInput){
+  saveCurrentLocationNameInput.addEventListener('keydown',event => {
+    if(event.key === 'Enter'){
+      event.preventDefault();
+      saveCurrentLocationAsFavorite();
+    }
+    if(event.key === 'Escape'){
+      closeSaveLocationNameDialog();
+    }
+  });
+}
+if(openLocationsConfigAction){
+  openLocationsConfigAction.addEventListener('click',()=>{
+    closeConfigActionMenu();
+    openConfigModal('locations');
+  });
+}
+if(openVisualizationConfigAction){
+  openVisualizationConfigAction.addEventListener('click',()=>{
+    closeConfigActionMenu();
+    openConfigModal('visualization');
+  });
 }
 if(headerManualBtn){
   headerManualBtn.addEventListener('click',()=>window.location.href='manual.html');
@@ -2544,6 +2935,11 @@ if(headerManualBtn){
 if(configModal){
   configModal.addEventListener('click',e=>{
     if(e.target===configModal) closeConfigModal();
+  });
+}
+if(saveLocationNameModal){
+  saveLocationNameModal.addEventListener('click',e=>{
+    if(e.target===saveLocationNameModal) closeSaveLocationNameDialog();
   });
 }
 if(saveConfigBtn){
@@ -2567,6 +2963,13 @@ if(deletePlanningBtn){
 if(planningSelect){
   planningSelect.addEventListener('change',()=>applyPlanningByName(planningSelect.value));
 }
+if(planningManagerSelect){
+  planningManagerSelect.addEventListener('change',()=>{
+    if(planningManagerSelect.value){
+      setPlanningStatus(`Seleccionada: ${planningManagerSelect.value}`);
+    }
+  });
+}
 if(planningNameInput){
   planningNameInput.addEventListener('keydown',event=>{
     if(event.key==='Enter'){
@@ -2577,6 +2980,57 @@ if(planningNameInput){
 }
 if(configFavoritesSelect){
   configFavoritesSelect.addEventListener('change',()=>applyFavoriteSelection(configFavoritesSelect.value));
+}
+if(favoriteLocationSelect){
+  favoriteLocationSelect.addEventListener('change',()=>openFavoriteSelection(favoriteLocationSelect.value));
+}
+if(renamePlanningBtn){
+  renamePlanningBtn.addEventListener('click',openPlanningRenameModal);
+}
+if(deletePlanningManagerBtn){
+  deletePlanningManagerBtn.addEventListener('click',()=>deleteSelectedPlanning(planningManagerSelect ? planningManagerSelect.value : ''));
+}
+if(sharePlanningManagerBtn){
+  sharePlanningManagerBtn.addEventListener('click',async()=>{
+    const selectedName=planningManagerSelect ? planningManagerSelect.value : '';
+    const plan=savedPlannings.find(item => item.name === selectedName);
+    if(!plan){
+      setPlanningStatus('Selecciona una planificación para compartir.');
+      return;
+    }
+    await shareCurrentPlanning(plan);
+  });
+}
+if(closePlanningManagerModalBtn){
+  closePlanningManagerModalBtn.addEventListener('click',closePlanningManagerModal);
+}
+if(planningRenameModal){
+  planningRenameModal.addEventListener('click',e=>{
+    if(e.target===planningRenameModal) closePlanningRenameModal();
+  });
+}
+if(confirmPlanningRenameBtn){
+  confirmPlanningRenameBtn.addEventListener('click',renameSelectedPlanning);
+}
+if(cancelPlanningRenameBtn){
+  cancelPlanningRenameBtn.addEventListener('click',closePlanningRenameModal);
+}
+if(cancelPlanningRenameAction){
+  cancelPlanningRenameAction.addEventListener('click',closePlanningRenameModal);
+}
+if(planningRenameInput){
+  planningRenameInput.addEventListener('keydown',event=>{
+    if(event.key==='Enter'){
+      event.preventDefault();
+      renameSelectedPlanning();
+    }
+    if(event.key==='Escape') closePlanningRenameModal();
+  });
+}
+if(planningManagerModal){
+  planningManagerModal.addEventListener('click',e=>{
+    if(e.target===planningManagerModal) closePlanningManagerModal();
+  });
 }
 if(configSvgFileInput){
   configSvgFileInput.addEventListener('change',()=>{
@@ -2615,6 +3069,22 @@ if(satZoomOut){
     if(satelliteEnabled && satelliteMap) satelliteMap.setZoom(Math.max(2,satelliteMap.getZoom()-1));
   });
 }
+document.querySelectorAll('[data-config-view]').forEach(tab => {
+  tab.addEventListener('click',()=>setConfigView(tab.dataset.configView || 'locations'));
+});
+
+document.addEventListener('click',event => {
+  const target=event.target;
+  if(!(target instanceof Element)) return;
+  if(configActionMenu && configActionMenu.classList.contains('open')){
+    const clickedTrigger=target.closest('#headerConfigBtn');
+    const clickedMenu=target.closest('#configActionMenu');
+    if(!clickedTrigger && !clickedMenu){
+      closeConfigActionMenu();
+    }
+  }
+});
+
 if(configAddressSearchBtn){
   configAddressSearchBtn.addEventListener('click',searchAddressAndMoveMap);
 }
@@ -2623,6 +3093,17 @@ if(configAddressSearchInput){
     if(e.key==='Enter'){
       e.preventDefault();
       searchAddressAndMoveMap();
+    }
+  });
+}
+if(headerAddressSearchBtn){
+  headerAddressSearchBtn.addEventListener('click',searchAddressInHeader);
+}
+if(headerAddressSearchInput){
+  headerAddressSearchInput.addEventListener('keydown',e=>{
+    if(e.key==='Enter'){
+      e.preventDefault();
+      searchAddressInHeader();
     }
   });
 }
@@ -2674,6 +3155,7 @@ setSatelliteLayerEnabled(localStorage.getItem('satelliteLayer360')==='1');
 
 setView(localStorage.getItem('selectedView')||'360');
 initPlannings();
+void loadFavoriteLocationsFallback();
 updateTerrainView();
 updateTimelineLabelPositions();
 updateTimelineSegments();

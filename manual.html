@@ -50,6 +50,7 @@ h1{margin:0;font-size:34px;line-height:1.1}
           <a href="#vistas">Vistas del cielo</a>
           <a href="#timeline">Timeline y selector de dia</a>
           <a href="#capas">Meteorologia y capas</a>
+          <a href="#planes">Ubicaciones favoritas y planificaciones</a>
           <a href="#config">Configuracion</a>
           <a href="#capturas">Capturas y recursos</a>
         </div>
@@ -64,7 +65,8 @@ h1{margin:0;font-size:34px;line-height:1.1}
           <div class="step"><p>Alterna entre <strong>Vista 360</strong>, <strong>Panoramica</strong>, <strong>Inclinacion</strong> y <strong>Perfil</strong> con los botones superiores de la card de simulacion.</p></div>
           <div class="step"><p>Consulta el <strong>panel de datos</strong> (debajo de las vistas) para ver en tiempo real la altura y azimut del Centro Galactico y la Via Lactea.</p></div>
           <div class="step"><p>Activa capas y busca objetos celestes en la columna derecha para centrar la sesion en tu objetivo.</p></div>
-          <div class="step"><p>Abre la <strong>Configuracion</strong> (icono ⚙️ en la cabecera) para fijar ubicacion, guardar favoritas y cargar perfil SVG de horizonte.</p></div>
+          <div class="step"><p>En la <strong>columna derecha</strong> usa el selector de <strong>Ubicaciones favoritas</strong> para cambiar rapidamente entre sitios guardados y el de <strong>Planificaciones</strong> para cargar un estado guardado.</p></div>
+          <div class="step"><p>Abre el <strong>menú de configuración</strong> (icono ⚙️ en la cabecera) para guardar la ubicacion actual, guardar la planificacion actual, abrir ubicaciones, planificaciones o visualizacion.</p></div>
         </div>
       </section>
 
@@ -72,10 +74,10 @@ h1{margin:0;font-size:34px;line-height:1.1}
         <h2>2. Resumen de interfaz</h2>
         <p>La pantalla principal se divide en tres areas:</p>
         <ul>
-          <li><strong>Cabecera superior</strong>: nombre de ubicacion, selector de fecha, botones de dia anterior/siguiente, boton Actualizar, icono de Manual (📖) e icono de Configuracion (⚙️).</li>
+          <li><strong>Cabecera superior</strong>: nombre de ubicacion, selector de fecha, botones de dia anterior/siguiente, boton Actualizar, icono de Manual (📖) e icono de Configuracion (⚙️) con submenú de acciones.</li>
           <li><strong>Columna izquierda</strong>: resumen de tiempos astronomicos (salida/puesta Sol, Luna, Via Lactea, Centro Galactico), informacion de calculos y leyenda de colores.</li>
           <li><strong>Zona central</strong>: visor del cielo (Vista 360, Panoramica, Inclinacion y Perfil), panel de datos astronomicos, timeline horario y selector de dia.</li>
-          <li><strong>Columna derecha</strong>: condiciones meteorologicas actuales y prevision compacta, capas de objetos celestes y buscador.</li>
+          <li><strong>Columna derecha</strong>: ubicaciones favoritas, planificaciones, condiciones meteorologicas actuales y prevision compacta, capas de objetos celestes y buscador.</li>
         </ul>
       </section>
 
@@ -126,8 +128,23 @@ h1{margin:0;font-size:34px;line-height:1.1}
         </ul>
       </section>
 
+      <section class="card" id="planes">
+        <h2>6. Ubicaciones favoritas y planificaciones</h2>
+        <p>En la columna derecha hay dos paneles nuevos para acelerar la gestion del flujo de trabajo:</p>
+        <ul>
+          <li><strong>Ubicaciones favoritas</strong>: despliega una lista con sitios guardados y cambia rapidamente a cualquiera de ellos. La ubicacion activa se refleja en el nombre de la cabecera, la URL y la vista principal.</li>
+          <li><strong>Planificaciones</strong>: muestra un desplegable con las guardadas en localStorage. Solo sirve para cambiar entre estados ya guardados y no para editarlos desde la tarjeta principal.</li>
+        </ul>
+        <p>Desde el menú de configuracion puedes:</p>
+        <ul>
+          <li><strong>Guardar la ubicacion actual</strong>: abrirá un cuadro dedicado para poner el nombre de la ubicacion antes de guardar la favorita.</li>
+          <li><strong>Guardar la planificación actual</strong>: guarda la fecha seleccionada y la ubicacion actual con un nombre automatico en formato <strong>yyyy-mm-dd - Nombre de ubicacion</strong>.</li>
+          <li><strong>Planificaciones...</strong>: abre un modal con desplegable, donde puedes <strong>renombrar</strong>, <strong>borrar</strong> o <strong>compartir</strong> una planificacion.</li>
+        </ul>
+      </section>
+
       <section class="card" id="config">
-        <h2>6. Configuracion de ubicacion</h2>
+        <h2>7. Configuracion de ubicacion</h2>
         <p>Accede desde el icono <strong>⚙️</strong> de la cabecera. El modal incluye:</p>
         <ul>
           <li><strong>Nombre de ubicacion</strong>: etiqueta mostrada en cabecera y paneles.</li>
@@ -141,7 +158,7 @@ h1{margin:0;font-size:34px;line-height:1.1}
       </section>
 
       <section class="card" id="capturas">
-        <h2>7. Capturas y recursos visuales</h2>
+        <h2>8. Capturas y recursos visuales</h2>
         <p>Estas son las capturas de referencia del sistema. Se muestran automaticamente desde la carpeta <strong>capturas/</strong>.</p>
         <div class="gallery">
           <div class="shot">

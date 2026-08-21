@@ -297,3 +297,4 @@ if ($encoded === false || file_put_contents($configPath, $encoded . "\n") === fa
 }
 
 echo json_encode(['ok' => true, 'config' => $newConfig], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+exit;
