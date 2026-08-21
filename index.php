@@ -49,6 +49,11 @@ if (!is_finite($horizonOffset)) {
   $horizonOffset = (float)$defaultConfig['horizonOffset'];
 }
 $horizonOffset = max(-40.0, min(40.0, $horizonOffset));
+$tidesDistanceThresholdKm = isset($loadedConfig['tidesDistanceThresholdKm']) ? (float)$loadedConfig['tidesDistanceThresholdKm'] : 60.0;
+if (!is_finite($tidesDistanceThresholdKm)) {
+  $tidesDistanceThresholdKm = 60.0;
+}
+$tidesDistanceThresholdKm = max(0.0, min(500.0, $tidesDistanceThresholdKm));
 $focalPreset = is_string($loadedConfig['focalPreset'] ?? null) ? $loadedConfig['focalPreset'] : $defaultConfig['focalPreset'];
 if (!in_array($focalPreset, ['na', '16mm', '35mm', '50mm', '200mm'], true)) {
   $focalPreset = $defaultConfig['focalPreset'];
@@ -477,38 +482,134 @@ function goldenHourTimes(float $lat, float $lon, string $date): array {
     ];
 }
 
-function fetchTidalExtremes(float $lat, float $lon, string $date, string $apiKey): array {
-    if ($apiKey === '') return [];
-    $tz  = new DateTimeZone('UTC');
-    $day = DateTimeImmutable::createFromFormat('Y-m-d', $date, $tz);
-    if ($day === false) return [];
-    $start = $day->setTime(0, 0, 0)->format('c');
-    $end   = $day->setTime(23, 59, 59)->format('c');
-    $url   = 'https://api.stormglass.io/v2/tide/extremes/point?' . http_build_query([
-        'lat'   => $lat,
-        'lng'   => $lon,
-        'start' => $start,
-        'end'   => $end,
+function fetchTidalDataOpenMeteo(float $lat, float $lon, string $date): array {
+    $query = http_build_query([
+        'latitude'    => $lat,
+        'longitude'   => $lon,
+        'timezone'    => 'Europe/Madrid',
+        'minutely_15' => 'sea_level_height_msl',
+        'start_date'  => $date,
+        'end_date'    => $date,
     ]);
+    $url  = 'https://marine-api.open-meteo.com/v1/marine?' . $query;
     $opts = [
         'http' => [
             'method'        => 'GET',
-            'header'        => 'Authorization: ' . $apiKey . "\r\nUser-Agent: astro-app/1.0\r\n",
             'timeout'       => 5,
             'ignore_errors' => true,
+            'header'        => "User-Agent: astro-app/1.0\r\n",
         ],
-        'ssl' => ['verify_peer' => true],
     ];
     $raw = @file_get_contents($url, false, stream_context_create($opts));
     if ($raw === false) return [];
     $json = json_decode($raw, true);
-    if (!is_array($json) || !isset($json['data']) || !is_array($json['data'])) return [];
-    return $json['data'];
+    if (!is_array($json) || !isset($json['minutely_15']['time'], $json['minutely_15']['sea_level_height_msl'])) return [];
+    return $json['minutely_15'];
+}
+
+function detectTidalExtremes(array $minutelyData): array {
+    $times   = $minutelyData['time'] ?? [];
+    $heights = $minutelyData['sea_level_height_msl'] ?? [];
+    $n = count($times);
+    if ($n < 12 || count($heights) !== $n) return ['high' => [], 'low' => []];
+
+    // 3-point smoothing to reduce noise
+    $sm = $heights;
+    for ($i = 1; $i < $n - 1; $i++) {
+        $sm[$i] = ($heights[$i - 1] + $heights[$i] + $heights[$i + 1]) / 3.0;
+    }
+
+    // Local extrema with minimum ~2-hour separation (8 points × 15 min)
+    $minSep      = 8;
+    $lastHighIdx = -$minSep;
+    $lastLowIdx  = -$minSep;
+    $highs = [];
+    $lows  = [];
+    $tz = new DateTimeZone('Europe/Madrid');
+
+    for ($i = 1; $i < $n - 1; $i++) {
+        $isHigh = $sm[$i] >= $sm[$i - 1] && $sm[$i] >= $sm[$i + 1];
+        $isLow  = $sm[$i] <= $sm[$i - 1] && $sm[$i] <= $sm[$i + 1];
+
+        if ($isHigh && ($i - $lastHighIdx) >= $minSep) {
+            // Refine to actual sample peak in ±2 points
+            $pk = $i;
+            for ($j = max(0, $i - 2); $j <= min($n - 1, $i + 2); $j++) {
+                if ($heights[$j] > $heights[$pk]) $pk = $j;
+            }
+            $dt = new DateTimeImmutable($times[$pk], $tz);
+            $highs[] = ['time' => $dt->format('H:i'), 'height' => round((float)$heights[$pk], 2)];
+            $lastHighIdx = $i;
+        } elseif ($isLow && ($i - $lastLowIdx) >= $minSep) {
+            $tr = $i;
+            for ($j = max(0, $i - 2); $j <= min($n - 1, $i + 2); $j++) {
+                if ($heights[$j] < $heights[$tr]) $tr = $j;
+            }
+            $dt = new DateTimeImmutable($times[$tr], $tz);
+            $lows[] = ['time' => $dt->format('H:i'), 'height' => round((float)$heights[$tr], 2)];
+            $lastLowIdx = $i;
+        }
+    }
+    return ['high' => $highs, 'low' => $lows];
+}
+
+  function haversineKm(float $lat1, float $lon1, float $lat2, float $lon2): float {
+    $earthRadiusKm = 6371.0;
+    $dLat = deg2rad($lat2 - $lat1);
+    $dLon = deg2rad($lon2 - $lon1);
+    $a = sin($dLat / 2) ** 2
+      + cos(deg2rad($lat1)) * cos(deg2rad($lat2)) * sin($dLon / 2) ** 2;
+    $c = 2 * atan2(sqrt($a), sqrt(max(0.0, 1.0 - $a)));
+    return $earthRadiusKm * $c;
+  }
+
+  function nearestPortInfo(float $lat, float $lon): array {
+    // Major Spanish ports with approximate coordinates
+    static $ports = [
+        ['A Coruña',       43.366, -8.412],
+        ['Ferrol',         43.483, -8.234],
+        ['Viveiro',        43.660, -7.597],
+        ['Ribadeo',        43.538, -7.040],
+        ['Vigo',           42.237, -8.719],
+        ['Pontevedra',     42.429, -8.648],
+        ['Marín',          42.399, -8.700],
+        ['Vilagarcía',     42.592, -8.766],
+        ['Ribeira',        42.557, -8.991],
+        ['Muros',          42.779, -9.063],
+        ['Corcubión',      42.942, -9.194],
+        ['Camariñas',      43.125, -9.180],
+        ['Malpica',        43.328, -8.814],
+        ['Muxía',          43.104, -9.218],
+        ['Santander',      43.462, -3.810],
+        ['Bilbao',         43.363, -3.041],
+        ['San Sebastián',  43.325, -1.983],
+        ['Gijón',          43.545, -5.664],
+        ['Avilés',         43.555, -5.923],
+        ['Huelva',         37.263, -6.961],
+        ['Cádiz',          36.525, -6.285],
+        ['Málaga',         36.707, -4.419],
+        ['Almería',        36.834, -2.452],
+        ['Cartagena',      37.600, -0.990],
+        ['Valencia',       39.453, -0.326],
+        ['Barcelona',      41.380,  2.170],
+        ['Las Palmas GC',  28.099, -15.417],
+        ['Sta. Cruz T.',   28.463, -16.253],
+        ['Palma',          39.559,  2.643],
+        ['Mahón',          39.888,  4.265],
+    ];
+      $best = ['name' => '', 'distanceKm' => PHP_FLOAT_MAX];
+    foreach ($ports as [$name, $plat, $plon]) {
+        $distanceKm = haversineKm($lat, $lon, $plat, $plon);
+        if ($distanceKm < $best['distanceKm']) {
+          $best = ['name' => $name, 'distanceKm' => $distanceKm];
+        }
+    }
+    return $best;
 }
 
 function tideCoeffLabel(float $range): string {
-    // Coeficiente aproximado escala española (0–120), ref. máxima viva Galicia ≈ 4.5 m
-    $coef = (int)round(min(120, max(5, ($range / 4.5) * 120)));
+    // Coeficiente aproximado escala española (0–120), ref. rango de marea máximo en MSL ≈ 4.0 m
+    $coef = (int)round(min(120, max(5, ($range / 4.0) * 120)));
     if ($coef >= 85)      $label = 'muy alto';
     elseif ($coef >= 65)  $label = 'alto';
     elseif ($coef >= 45)  $label = 'moderado';
@@ -614,36 +715,28 @@ $weatherForecast = buildWeatherForecastByOffset(
 // Golden hour
 $goldenHours = goldenHourTimes($lat, $lon, $date);
 
-// Tidal data (requires tidesApiKey in config.json; sign up free at https://stormglass.io)
-$tidesApiKey = is_string($loadedConfig['tidesApiKey'] ?? null) ? trim((string)$loadedConfig['tidesApiKey']) : '';
-$tidalExtremes = fetchTidalExtremes($lat, $lon, $date, $tidesApiKey);
+// Tidal data via Open-Meteo Marine (free, no API key)
+$nearestPortInfo = nearestPortInfo($lat, $lon);
+$nearestPortName = $nearestPortInfo['name'];
+$showTides = $nearestPortName !== '' && $nearestPortInfo['distanceKm'] <= $tidesDistanceThresholdKm;
+$tidalRaw        = $showTides ? fetchTidalDataOpenMeteo($lat, $lon, $date) : [];
+$tidalExtremes   = $showTides ? detectTidalExtremes($tidalRaw) : ['high' => [], 'low' => []];
 $highTides = [];
 $lowTides  = [];
 $hwHeights = [];
 $lwHeights = [];
-$tzLocal   = new DateTimeZone('Europe/Madrid');
-foreach ($tidalExtremes as $extreme) {
-    if (!is_array($extreme)) continue;
-    $type      = isset($extreme['type']) && is_string($extreme['type']) ? strtolower(trim($extreme['type'])) : '';
-    $height    = isset($extreme['height']) && is_numeric($extreme['height']) ? (float)$extreme['height'] : null;
-    $timeRaw   = isset($extreme['time']) && is_string($extreme['time']) ? $extreme['time'] : '';
-    if ($timeRaw === '' || !in_array($type, ['high', 'low'], true)) continue;
-    try {
-        $dt        = new DateTimeImmutable($timeRaw);
-        $timeLocal = $dt->setTimezone($tzLocal)->format('H:i');
-    } catch (\Throwable $e) {
-        continue;
-    }
-    $entry = $height !== null ? $timeLocal . ' (' . number_format($height, 2) . 'm)' : $timeLocal;
-    if ($type === 'high') { $highTides[] = $entry; $hwHeights[] = $height ?? 0.0; }
-    if ($type === 'low')  { $lowTides[]  = $entry; $lwHeights[] = $height ?? 0.0; }
+foreach ($tidalExtremes['high'] as $e) {
+    $highTides[] = $e['time'] . ' (' . number_format($e['height'], 2) . 'm)';
+    $hwHeights[] = $e['height'];
+}
+foreach ($tidalExtremes['low'] as $e) {
+    $lowTides[] = $e['time'] . ' (' . number_format($e['height'], 2) . 'm)';
+    $lwHeights[] = $e['height'];
 }
 $highTidesStr  = $highTides !== [] ? implode(' / ', $highTides) : '—';
 $lowTidesStr   = $lowTides  !== [] ? implode(' / ', $lowTides)  : '—';
 $tidalRange    = ($hwHeights !== [] && $lwHeights !== []) ? max($hwHeights) - min($lwHeights) : null;
-$tidalCoeffStr = $tidalRange !== null
-    ? tideCoeffLabel($tidalRange)
-    : ($tidesApiKey !== '' ? '—' : 'Configurar clave API');
+$tidalCoeffStr = $tidalRange !== null ? tideCoeffLabel($tidalRange) : '—';
 
 $sunDecl   = sunDeclination($date);
 $sunsetAz  = 360 - (int)riseAzimuth($sunDecl, $lat);
@@ -873,9 +966,11 @@ $vlSetAz   = 360 - $vlRiseAz;
           <tr class="violet"><td>✣ Salida del Centro Galáctico</td><td><?= renderSliderTimeLink($gcRise) ?><?= renderNextDayBadge($gcRise) ?></td></tr>
           <tr class="violet"><td>★ Mejor momento Centro Galáctico</td><td><?= $gcBest ?></td></tr>
           <tr class="violet"><td>○ Puesta del Centro Galáctico</td><td><?= renderSliderTimeLink($gcSet) ?><?= renderNextDayBadge($gcSet) ?></td></tr>
-          <tr class="teal"><td>🌊 Pleamar</td><td><?= htmlspecialchars($highTidesStr, ENT_QUOTES, 'UTF-8') ?></td></tr>
-          <tr class="teal"><td>🌊 Bajamar</td><td><?= htmlspecialchars($lowTidesStr, ENT_QUOTES, 'UTF-8') ?></td></tr>
-          <tr class="teal"><td>📊 Coef. marea</td><td><?= htmlspecialchars($tidalCoeffStr, ENT_QUOTES, 'UTF-8') ?></td></tr>
+          <?php if ($showTides): ?>
+          <tr class="teal"><td>🌊 Pleamar (<?= htmlspecialchars($nearestPortName, ENT_QUOTES, 'UTF-8') ?>)</td><td><?= htmlspecialchars($highTidesStr, ENT_QUOTES, 'UTF-8') ?></td></tr>
+          <tr class="teal"><td>🌊 Bajamar (<?= htmlspecialchars($nearestPortName, ENT_QUOTES, 'UTF-8') ?>)</td><td><?= htmlspecialchars($lowTidesStr, ENT_QUOTES, 'UTF-8') ?></td></tr>
+          <tr class="teal"><td>📊 Coef. marea (aprox.)</td><td><?= htmlspecialchars($tidalCoeffStr, ENT_QUOTES, 'UTF-8') ?></td></tr>
+          <?php endif; ?>
         </table>
       </section>
       <section class="card info-card">
