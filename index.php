@@ -839,7 +839,7 @@ $vlSetAz   = 360 - $vlRiseAz;
 .config-open-btn{width:100%;display:block;text-align:center;text-decoration:none;background:#18324f;border:1px solid #2f5c8c;color:#dce7f5;border-radius:10px;padding:12px;font-weight:900;cursor:pointer}
 .modal-backdrop{position:fixed;inset:0;background:rgba(1,7,14,.74);display:none;align-items:center;justify-content:center;padding:20px;z-index:9999}
 .modal-backdrop.open{display:flex}
-.modal-card{width:min(880px,100%);max-height:90vh;overflow:auto;background:linear-gradient(160deg,rgba(17,31,49,.98),rgba(8,17,30,.98));border:1px solid var(--line);border-radius:12px;padding:16px}
+.modal-card{width:min(1200px,96vw);max-height:92vh;overflow:auto;background:linear-gradient(160deg,rgba(17,31,49,.98),rgba(8,17,30,.98));border:1px solid var(--line);border-radius:12px;padding:16px}
 .modal-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:12px}
 .modal-head h3{margin:0;color:var(--blue);font-size:18px}
 .modal-head-actions{display:flex;align-items:center;justify-content:flex-end;gap:10px}
@@ -893,7 +893,7 @@ $vlSetAz   = 360 - $vlRiseAz;
 .config-view-tab.active{background:#18324f;border-color:#2f5c8c;color:#eef7ff;box-shadow:inset 0 0 0 1px rgba(143,200,255,.2)}
 .config-view{display:none}
 .config-view.active{display:block}
-.location-name-dialog{max-width:440px;width:min(440px,100%)}
+.location-name-dialog{max-width:600px;width:min(600px,100%)}
 .location-name-dialog .config-fields{gap:14px}
 .location-name-dialog .config-fields-actions{margin-top:4px}
 .view-toggle{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;width:min(560px,100%)}

@@ -3009,14 +3009,10 @@ if(headerManualBtn){
   headerManualBtn.addEventListener('click',()=>window.location.href='manual.html');
 }
 if(configModal){
-  configModal.addEventListener('click',e=>{
-    if(e.target===configModal) closeConfigModal();
-  });
+  // El modal solo se cierra explícitamente (botón Cerrar/Escape), no al pulsar fuera.
 }
 if(saveLocationNameModal){
-  saveLocationNameModal.addEventListener('click',e=>{
-    if(e.target===saveLocationNameModal) closeSaveLocationNameDialog();
-  });
+  // El modal solo se cierra explícitamente (botón Cerrar/Escape), no al pulsar fuera.
 }
 if(saveConfigBtn){
   saveConfigBtn.addEventListener('click',saveConfiguration);
@@ -3081,9 +3077,7 @@ if(closePlanningManagerModalBtn){
   closePlanningManagerModalBtn.addEventListener('click',closePlanningManagerModal);
 }
 if(planningRenameModal){
-  planningRenameModal.addEventListener('click',e=>{
-    if(e.target===planningRenameModal) closePlanningRenameModal();
-  });
+  // El modal solo se cierra explícitamente (botón Cerrar/Escape), no al pulsar fuera.
 }
 if(confirmPlanningRenameBtn){
   confirmPlanningRenameBtn.addEventListener('click',renameSelectedPlanning);
@@ -3104,9 +3098,7 @@ if(planningRenameInput){
   });
 }
 if(planningManagerModal){
-  planningManagerModal.addEventListener('click',e=>{
-    if(e.target===planningManagerModal) closePlanningManagerModal();
-  });
+  // El modal solo se cierra explícitamente (botón Cerrar/Escape), no al pulsar fuera.
 }
 if(configSvgFileInput){
   configSvgFileInput.addEventListener('change',()=>{
