@@ -588,7 +588,8 @@ function openFavoriteSelection(rawValue){
     if(!locationName || !Number.isFinite(lat) || !Number.isFinite(lon)) throw new Error('Favorita inválida');
     applyLocationSelection(lat,lon,locationName);
     if(LOCATION_NAME !== locationName) LOCATION_NAME = locationName;
-    setPlanningStatus(`Ubicación cargada: ${locationName}`);
+    // Recargar para actualizar tabla de tiempos y condiciones meteorológicas (datos de servidor)
+    window.location.reload();
   }catch(error){
     setPlanningStatus('No se pudo cargar la ubicación favorita.');
   }
