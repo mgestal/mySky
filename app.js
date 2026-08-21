@@ -16,6 +16,8 @@ mwPlanePath=document.getElementById('mwPlanePath'),
 mwPlane360Path=document.getElementById('mwPlane360Path'),
 sunPath=document.getElementById('sunPath'),
 sunPath360=document.getElementById('sunPath360'),
+moonPath=document.getElementById('moonPath'),
+moonPath360=document.getElementById('moonPath360'),
 sunPositionMarker=document.getElementById('sunPositionMarker'),
 sunPosition360=document.getElementById('sunPosition360'),
 moonPositionMarker=document.getElementById('moonPositionMarker'),
@@ -187,7 +189,10 @@ const visState={
   sunMarkers: true,
   sunPath: true,
   moonMarkers: true,
+  moonPath: true,
   vlMarkers: true,
+  mwPath: true,
+  autoSpeed: true,
 };
 
 const gcAltValues=document.querySelectorAll('[data-stat="gcAlt"]');
@@ -1572,6 +1577,16 @@ async function saveConfiguration(){
   const lon=Number(configLonInput.value);
   const horizonOffset=normalizeHorizonOffset(configHorizonOffsetInput ? configHorizonOffsetInput.value : HORIZON_360_PROFILE_OUTWARD_PX);
   const locationName=configLocationNameInput ? configLocationNameInput.value.trim() : LOCATION_NAME;
+  const visualizationSettings={
+    gcMarkers: !!visState.gcMarkers,
+    sunMarkers: !!visState.sunMarkers,
+    sunPath: !!visState.sunPath,
+    moonMarkers: !!visState.moonMarkers,
+    moonPath: !!visState.moonPath,
+    vlMarkers: !!visState.vlMarkers,
+    mwPath: !!visState.mwPath,
+    autoSpeed: !!visState.autoSpeed,
+  };
 
   if(!Number.isFinite(lat) || lat<-90 || lat>90 || !Number.isFinite(lon) || lon<-180 || lon>180){
     if(configStatus) configStatus.textContent='Coordenadas inválidas. Revisa los rangos.';
@@ -1585,6 +1600,7 @@ async function saveConfiguration(){
   formData.append('currentHorizonSvg',PEAKFINDER_FILE);
   formData.append('horizonOffset',String(horizonOffset));
   formData.append('focalPreset',FOCAL_PRESET);
+  formData.append('visualizationSettings',JSON.stringify(visualizationSettings));
   if(configSvgFileInput && configSvgFileInput.files && configSvgFileInput.files[0]){
     formData.append('horizonSvg',configSvgFileInput.files[0]);
   }
@@ -1617,6 +1633,11 @@ async function saveConfiguration(){
       window.ASTRO_DATA.horizonSvg=PEAKFINDER_FILE;
       window.ASTRO_DATA.horizonOffset=HORIZON_360_PROFILE_OUTWARD_PX;
       window.ASTRO_DATA.focalPreset=FOCAL_PRESET;
+      window.ASTRO_DATA.visualizationSettings=data.config.visualizationSettings || visualizationSettings;
+    }
+    if(data.config && data.config.visualizationSettings){
+      Object.assign(visState,data.config.visualizationSettings);
+      localStorage.setItem('chartVisibility',JSON.stringify(visState));
     }
     updateTerrainView();
 
@@ -1966,12 +1987,52 @@ function bodyAltAz(body,dateObj){
   return eqToAltAz(eq.ra,eq.dec,dateObj);
 }
 
+function parseTimeLabelMinutes(hhmm){
+  if(!hhmm || hhmm==='—') return null;
+  const match=String(hhmm).match(/^(\d{2}):(\d{2})$/);
+  if(!match) return null;
+  return Number(match[1]) * 60 + Number(match[2]);
+}
+
+function getBodyPathSampleMinutes(body){
+  const astro=window.ASTRO_DATA||{};
+  const sampleMinutes=[];
+
+  if(body==='sun'){
+    for(let value=0; value<=1440; value+=10){
+      sampleMinutes.push(value);
+    }
+    const sunriseMinutes=parseTimeLabelMinutes(astro.sunrise);
+    const sunsetMinutes=parseTimeLabelMinutes(astro.sunset);
+    return [...new Set(sampleMinutes.concat([sunriseMinutes, sunsetMinutes].filter(Number.isFinite)))].sort((a,b)=>a-b);
+  }
+
+  if(body==='moon'){
+    let riseValue=timeLabelToSliderValue(astro.moonRise);
+    let setValue=timeLabelToSliderValue(astro.moonSet);
+
+    if(Number.isFinite(riseValue) && Number.isFinite(setValue)){
+      if(setValue < riseValue) setValue += 1440;
+      for(let value=riseValue; value<=setValue; value+=10){
+        sampleMinutes.push(value);
+      }
+      return [...new Set(sampleMinutes.concat([riseValue, setValue]))].sort((a,b)=>a-b);
+    }
+  }
+
+  const fallbackMin=0;
+  const fallbackMax=1440;
+  for(let value=fallbackMin; value<=fallbackMax; value+=10){
+    sampleMinutes.push(value);
+  }
+  return sampleMinutes;
+}
+
 function buildBodyPath(body,dateObj){
-  const baseDate=(window.ASTRO_DATA&&window.ASTRO_DATA.date)?window.ASTRO_DATA.date:new Date().toISOString().slice(0,10);
-  const [y,m,d]=baseDate.split('-').map(Number);
   let panD='', skyD='', panOpen=false, skyOpen=false, prevPan=null, prevSky=null;
-  for(let mins=0; mins<=1440; mins+=10){
-    const dt=new Date(y,m-1,d,0,mins,0);
+  const sampleMinutes=getBodyPathSampleMinutes(body);
+  for(const sliderMinutes of sampleMinutes){
+    const dt=dateForSliderMinutes(sliderMinutes);
     const aa=bodyAltAz(body,dt);
     const pan=projectPanorama(aa.az,aa.alt);
     if(pan.visible){
@@ -2548,19 +2609,33 @@ function updateSky(){
 
   if(mwPlanePath) mwPlanePath.setAttribute('d',mw.panD);
   if(mwPlane360Path) mwPlane360Path.setAttribute('d',mw.skyD);
-  if(mwPlanePath) mwPlanePath.style.opacity=String(mwOpacity);
-  if(mwPlane360Path) mwPlane360Path.style.opacity=String(mwOpacity);
+  if(visState.mwPath){
+    if(mwPlanePath){mwPlanePath.style.display=''; mwPlanePath.style.opacity=String(mwOpacity);}
+    if(mwPlane360Path){mwPlane360Path.style.display=''; mwPlane360Path.style.opacity=String(mwOpacity);}
+  }else{
+    if(mwPlanePath) mwPlanePath.style.display='none';
+    if(mwPlane360Path) mwPlane360Path.style.display='none';
+  }
   setMarkerVisibility(mwMarker,mw.markerVisible);
   if(mwMarker) mwMarker.style.opacity=String(mwOpacity);
   if(mw.markerVisible) mwMarker.setAttribute('transform',`translate(${mw.markerX-250}, ${mw.markerY-430})`);
 
   const solarPath=buildBodyPath('sun',dateObj);
+  const lunarPath=buildBodyPath('moon',dateObj);
   if(visState.sunPath){
     if(sunPath){sunPath.setAttribute('d',solarPath.panD); sunPath.style.display='';}
     if(sunPath360){sunPath360.setAttribute('d',solarPath.skyD); sunPath360.style.display='';}
   }else{
     if(sunPath) sunPath.style.display='none';
     if(sunPath360) sunPath360.style.display='none';
+  }
+
+  if(visState.moonPath){
+    if(moonPath){moonPath.setAttribute('d',lunarPath.panD); moonPath.style.display='';}
+    if(moonPath360){moonPath360.setAttribute('d',lunarPath.skyD); moonPath360.style.display='';}
+  }else{
+    if(moonPath) moonPath.style.display='none';
+    if(moonPath360) moonPath360.style.display='none';
   }
 
   const sunAA=bodyAltAz('sun',dateObj);
@@ -3118,7 +3193,11 @@ setSatelliteLayerEnabled(localStorage.getItem('satelliteLayer360')==='1');
 
 // Load and wire up visibility settings
 (function initVisibilitySettings(){
-  const keys=['gcMarkers','sunMarkers','sunPath','moonMarkers','vlMarkers','autoSpeed'];
+  const keys=['gcMarkers','sunMarkers','sunPath','moonMarkers','moonPath','vlMarkers','mwPath','autoSpeed'];
+  const configSettings=window.ASTRO_DATA && window.ASTRO_DATA.visualizationSettings;
+  if(configSettings && typeof configSettings==='object'){
+    keys.forEach(k=>{ if(k in configSettings) visState[k]=!!configSettings[k]; });
+  }
   const raw=localStorage.getItem('chartVisibility');
   if(raw){
     try{
@@ -3131,7 +3210,9 @@ setSatelliteLayerEnabled(localStorage.getItem('satelliteLayer360')==='1');
     sunMarkers: document.getElementById('visSunMarkers'),
     sunPath:    document.getElementById('visSunPath'),
     moonMarkers:document.getElementById('visMoonMarkers'),
+    moonPath:   document.getElementById('visMoonPath'),
     vlMarkers:  document.getElementById('visVlMarkers'),
+    mwPath:     document.getElementById('visMwPath'),
     autoSpeed:  document.getElementById('visAutoSpeed'),
   };
   const autoSpeedRow=document.getElementById('autoSpeedRow');

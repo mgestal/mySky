@@ -5,6 +5,16 @@
     "horizonSvg": "uploads/horizon_20260514_070105_PeakFinder-Nariga.svg",
     "horizonOffset": 18,
     "tidesDistanceThresholdKm": 60,
+    "visualizationSettings": {
+        "gcMarkers": true,
+        "sunMarkers": true,
+        "sunPath": true,
+        "moonMarkers": true,
+        "moonPath": true,
+        "vlMarkers": true,
+        "mwPath": true,
+        "autoSpeed": true
+    },
     "focalPreset": "na",
     "favorites": [
         {

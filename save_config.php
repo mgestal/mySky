@@ -16,6 +16,7 @@ $locationNameRaw = $_POST['locationName'] ?? null;
 $postedHorizonSvg = trim((string)($_POST['currentHorizonSvg'] ?? ''));
 $postedHorizonOffset = $_POST['horizonOffset'] ?? null;
 $postedFocalPreset = trim((string)($_POST['focalPreset'] ?? 'na'));
+$postedVisualizationSettings = $_POST['visualizationSettings'] ?? null;
 
 $normalizeHorizonSvg = static function (string $value): string {
     $value = trim($value);
@@ -35,6 +36,38 @@ $normalizeHorizonOffset = static function ($value, float $fallback = 18.0): floa
     if ($parsed > 40.0) $parsed = 40.0;
     return round($parsed, 2);
 };
+$normalizeVisualizationSettings = static function ($value, array $fallback): array {
+    $defaults = [
+        'gcMarkers' => true,
+        'sunMarkers' => true,
+        'sunPath' => true,
+        'moonMarkers' => true,
+        'moonPath' => true,
+        'vlMarkers' => true,
+        'mwPath' => true,
+        'autoSpeed' => true,
+    ];
+    $source = $fallback;
+    if (is_string($value) && trim($value) !== '') {
+        $decoded = json_decode($value, true);
+        if (is_array($decoded)) {
+            $source = $decoded;
+        }
+    } elseif (is_array($value)) {
+        $source = $value;
+    }
+
+    $normalized = $defaults;
+    foreach ($defaults as $key => $defaultValue) {
+        if (array_key_exists($key, $fallback)) {
+            $normalized[$key] = (bool)$fallback[$key];
+        }
+        if (is_array($source) && array_key_exists($key, $source)) {
+            $normalized[$key] = (bool)$source[$key];
+        }
+    }
+    return $normalized;
+};
 $lat = null;
 $lon = null;
 $locationName = trim((string)$locationNameRaw);
@@ -53,6 +86,16 @@ $current = [
     'lon' => -8.41,
     'horizonSvg' => 'default.svg',
     'horizonOffset' => 18,
+    'visualizationSettings' => [
+        'gcMarkers' => true,
+        'sunMarkers' => true,
+        'sunPath' => true,
+        'moonMarkers' => true,
+        'moonPath' => true,
+        'vlMarkers' => true,
+        'mwPath' => true,
+        'autoSpeed' => true,
+    ],
     'focalPreset' => 'na',
     'favorites' => [],
 ];
@@ -88,6 +131,9 @@ if (isset($current['favorites']) && is_array($current['favorites'])) {
 $focalPreset = $normalizeFocalPreset($postedFocalPreset);
 $currentHorizonOffset = $normalizeHorizonOffset($current['horizonOffset'] ?? 18);
 $horizonOffset = $normalizeHorizonOffset($postedHorizonOffset, $currentHorizonOffset);
+$currentVisualizationSettings = $normalizeVisualizationSettings($current['visualizationSettings'] ?? null, $current['visualizationSettings'] ?? []);
+$visualizationSettings = $normalizeVisualizationSettings($postedVisualizationSettings, $currentVisualizationSettings);
+$current['visualizationSettings'] = $currentVisualizationSettings;
 
 if ($action === 'delete_favorite') {
     if ($locationName === '') {
@@ -285,6 +331,7 @@ $newConfig = [
     'lon' => round($lon, 6),
     'horizonSvg' => $horizonSvg,
     'horizonOffset' => $horizonOffset,
+    'visualizationSettings' => $visualizationSettings,
     'focalPreset' => $focalPreset,
     'favorites' => $favorites,
 ];

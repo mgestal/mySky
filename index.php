@@ -9,6 +9,16 @@ $defaultConfig = [
   'lon' => -8.41,
   'horizonSvg' => 'default.svg',
   'horizonOffset' => 18,
+  'visualizationSettings' => [
+    'gcMarkers' => true,
+    'sunMarkers' => true,
+    'sunPath' => true,
+    'moonMarkers' => true,
+    'moonPath' => true,
+    'vlMarkers' => true,
+    'mwPath' => true,
+    'autoSpeed' => true,
+  ],
   'focalPreset' => 'na',
   'favorites' => [],
 ];
@@ -54,6 +64,15 @@ if (!is_finite($tidesDistanceThresholdKm)) {
   $tidesDistanceThresholdKm = 60.0;
 }
 $tidesDistanceThresholdKm = max(0.0, min(500.0, $tidesDistanceThresholdKm));
+$defaultVisualizationSettings = is_array($defaultConfig['visualizationSettings'] ?? null) ? $defaultConfig['visualizationSettings'] : [];
+$visualizationSettings = $defaultVisualizationSettings;
+if (isset($loadedConfig['visualizationSettings']) && is_array($loadedConfig['visualizationSettings'])) {
+  foreach ($defaultVisualizationSettings as $key => $defaultValue) {
+    if (array_key_exists($key, $loadedConfig['visualizationSettings'])) {
+      $visualizationSettings[$key] = (bool)$loadedConfig['visualizationSettings'][$key];
+    }
+  }
+}
 $focalPreset = is_string($loadedConfig['focalPreset'] ?? null) ? $loadedConfig['focalPreset'] : $defaultConfig['focalPreset'];
 if (!in_array($focalPreset, ['na', '16mm', '35mm', '50mm', '200mm'], true)) {
   $focalPreset = $defaultConfig['focalPreset'];
@@ -1048,6 +1067,7 @@ $vlSetAz   = 360 - $vlRiseAz;
                 <path id="horizonFill360" class="horizon-fill" d=""/>
                 <path id="horizonProfile360" class="horizon-profile-360" d=""/>
                 <path id="sunPath360" class="sun-path-360" d=""/>
+                <path id="moonPath360" class="moon-path-360" d=""/>
                 <path id="mwPlane360Path" class="mw-plane-360" d=""/>
                 <g id="objectLayer360"></g>
                 <g id="sunPosition360" class="mark sun-current" style="--c:#ffb02e"><circle cx="320" cy="320" r="7"/><text x="332" y="316">Sol</text></g>
@@ -1085,6 +1105,7 @@ $vlSetAz   = 360 - $vlRiseAz;
               <path id="horizonProfilePanorama" class="horizon-profile-panorama" d=""/>
               <g id="dynamicDirections"></g>
               <path id="sunPath" class="sun-path" d=""/>
+              <path id="moonPath" class="moon-path" d=""/>
               <path id="mwPlanePath" class="mw-plane" d=""/>
               <g id="objectLayerPanorama"></g>
               <circle id="moonDot" class="moon-dot" cx="820" cy="375" r="12"/>
@@ -1334,7 +1355,9 @@ $vlSetAz   = 360 - $vlRiseAz;
           <label class="config-vis-label"><input type="checkbox" id="visSunMarkers" checked> Marcadores Sol (salida/puesta)</label>
           <label class="config-vis-label"><input type="checkbox" id="visSunPath" checked> Arco recorrido Sol</label>
           <label class="config-vis-label"><input type="checkbox" id="visMoonMarkers" checked> Marcadores Luna (salida/puesta)</label>
+          <label class="config-vis-label"><input type="checkbox" id="visMoonPath" checked> Arco recorrido Luna</label>
           <label class="config-vis-label"><input type="checkbox" id="visVlMarkers" checked> Marcadores VL (salida/ocultación)</label>
+          <label class="config-vis-label"><input type="checkbox" id="visMwPath" checked> Arco recorrido Vía Láctea</label>
           <label class="config-vis-label"><input type="checkbox" id="visAutoSpeed" checked> Controles de animación (Auto / Velocidad)</label>
         </div>
       </div>
@@ -1417,6 +1440,7 @@ window.ASTRO_DATA = {
   horizonSvg: <?= js($horizonSvg) ?>,
   horizonOffset: <?= js(round($horizonOffset, 2)) ?>,
   focalPreset: <?= js($focalPreset) ?>,
+  visualizationSettings: <?= js($visualizationSettings) ?>,
   favoriteLocations: <?= js($favorites) ?>,
   dayBaseDate: <?= js($todayDateObj->format('Y-m-d')) ?>,
   moonIllumination: <?= js($moonIllumination) ?>,
