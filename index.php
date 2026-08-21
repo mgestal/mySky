@@ -433,6 +433,89 @@ function buildWeatherForecastByOffset(array $hourly, array $offsetHours): array 
   return $result;
 }
 
+// --- Golden hour & tidal helpers ---
+
+function sunPosition(string $date): array {
+    $jd  = julianDay($date);
+    $n   = $jd - 2451545.0;
+    $L   = fmod(280.460 + 0.9856474 * $n, 360.0);
+    $g   = deg2rad(fmod(357.528 + 0.9856003 * $n, 360.0));
+    $lam = deg2rad($L + 1.915 * sin($g) + 0.020 * sin(2.0 * $g));
+    $eps = deg2rad(23.439 - 0.0000004 * $n);
+    $dec = rad2deg(asin(sin($eps) * sin($lam)));
+    $ra  = fmod(rad2deg(atan2(cos($eps) * sin($lam), cos($lam))) + 360.0, 360.0);
+    return ['ra' => $ra, 'dec' => $dec];
+}
+
+function goldenHourTimes(float $lat, float $lon, string $date): array {
+    $sun  = sunPosition($date);
+    $jd   = julianDay($date);
+    $lmst0 = fmod(gmst0h($jd) + $lon / 15.0, 24.0);
+    if ($lmst0 < 0.0) $lmst0 += 24.0;
+    $ra_h = $sun['ra'] / 15.0;
+    $dec  = $sun['dec'];
+    $n24  = static function (float $h): float {
+        $h = fmod($h, 24.0);
+        return $h < 0.0 ? $h + 24.0 : $h;
+    };
+    // Hour angle when sun crosses 6° elevation (golden hour boundary)
+    $cosH6 = (sin(deg2rad(6.0)) - sin(deg2rad($lat)) * sin(deg2rad($dec))) /
+              (cos(deg2rad($lat)) * cos(deg2rad($dec)));
+    // Hour angle when sun crosses −0.833° (sunrise/sunset)
+    $cosH0 = (sin(deg2rad(-0.833)) - sin(deg2rad($lat)) * sin(deg2rad($dec))) /
+              (cos(deg2rad($lat)) * cos(deg2rad($dec)));
+    if (abs($cosH6) > 1.0 || abs($cosH0) > 1.0) {
+        return ['morningStart' => '—', 'morningEnd' => '—', 'eveningStart' => '—', 'eveningEnd' => '—'];
+    }
+    $H6_h = rad2deg(acos($cosH6)) / 15.0;
+    $H0_h = rad2deg(acos($cosH0)) / 15.0;
+    return [
+        'morningStart' => utToLocal($n24(($ra_h - $H0_h - $lmst0) / 1.00273791), $date), // sunrise
+        'morningEnd'   => utToLocal($n24(($ra_h - $H6_h - $lmst0) / 1.00273791), $date), // sun at 6°↑
+        'eveningStart' => utToLocal($n24(($ra_h + $H6_h - $lmst0) / 1.00273791), $date), // sun at 6°↓
+        'eveningEnd'   => utToLocal($n24(($ra_h + $H0_h - $lmst0) / 1.00273791), $date), // sunset
+    ];
+}
+
+function fetchTidalExtremes(float $lat, float $lon, string $date, string $apiKey): array {
+    if ($apiKey === '') return [];
+    $tz  = new DateTimeZone('UTC');
+    $day = DateTimeImmutable::createFromFormat('Y-m-d', $date, $tz);
+    if ($day === false) return [];
+    $start = $day->setTime(0, 0, 0)->format('c');
+    $end   = $day->setTime(23, 59, 59)->format('c');
+    $url   = 'https://api.stormglass.io/v2/tide/extremes/point?' . http_build_query([
+        'lat'   => $lat,
+        'lng'   => $lon,
+        'start' => $start,
+        'end'   => $end,
+    ]);
+    $opts = [
+        'http' => [
+            'method'        => 'GET',
+            'header'        => 'Authorization: ' . $apiKey . "\r\nUser-Agent: astro-app/1.0\r\n",
+            'timeout'       => 5,
+            'ignore_errors' => true,
+        ],
+        'ssl' => ['verify_peer' => true],
+    ];
+    $raw = @file_get_contents($url, false, stream_context_create($opts));
+    if ($raw === false) return [];
+    $json = json_decode($raw, true);
+    if (!is_array($json) || !isset($json['data']) || !is_array($json['data'])) return [];
+    return $json['data'];
+}
+
+function tideCoeffLabel(float $range): string {
+    // Coeficiente aproximado escala española (0–120), ref. máxima viva Galicia ≈ 4.5 m
+    $coef = (int)round(min(120, max(5, ($range / 4.5) * 120)));
+    if ($coef >= 85)      $label = 'muy alto';
+    elseif ($coef >= 65)  $label = 'alto';
+    elseif ($coef >= 45)  $label = 'moderado';
+    else                  $label = 'bajo';
+    return $coef . ' (' . $label . ')';
+}
+
 $sunrise = hm($sunInfo['sunrise'] ?? null);
 $sunset = hm($sunInfo['sunset'] ?? null);
 $astroEnd = hm($sunInfo['astronomical_twilight_end'] ?? null);
@@ -527,6 +610,40 @@ $weatherForecast = buildWeatherForecastByOffset(
   (isset($weatherData['hourly']) && is_array($weatherData['hourly'])) ? $weatherData['hourly'] : [],
   [6, 12, 24, 72]
 );
+
+// Golden hour
+$goldenHours = goldenHourTimes($lat, $lon, $date);
+
+// Tidal data (requires tidesApiKey in config.json; sign up free at https://stormglass.io)
+$tidesApiKey = is_string($loadedConfig['tidesApiKey'] ?? null) ? trim((string)$loadedConfig['tidesApiKey']) : '';
+$tidalExtremes = fetchTidalExtremes($lat, $lon, $date, $tidesApiKey);
+$highTides = [];
+$lowTides  = [];
+$hwHeights = [];
+$lwHeights = [];
+$tzLocal   = new DateTimeZone('Europe/Madrid');
+foreach ($tidalExtremes as $extreme) {
+    if (!is_array($extreme)) continue;
+    $type      = isset($extreme['type']) && is_string($extreme['type']) ? strtolower(trim($extreme['type'])) : '';
+    $height    = isset($extreme['height']) && is_numeric($extreme['height']) ? (float)$extreme['height'] : null;
+    $timeRaw   = isset($extreme['time']) && is_string($extreme['time']) ? $extreme['time'] : '';
+    if ($timeRaw === '' || !in_array($type, ['high', 'low'], true)) continue;
+    try {
+        $dt        = new DateTimeImmutable($timeRaw);
+        $timeLocal = $dt->setTimezone($tzLocal)->format('H:i');
+    } catch (\Throwable $e) {
+        continue;
+    }
+    $entry = $height !== null ? $timeLocal . ' (' . number_format($height, 2) . 'm)' : $timeLocal;
+    if ($type === 'high') { $highTides[] = $entry; $hwHeights[] = $height ?? 0.0; }
+    if ($type === 'low')  { $lowTides[]  = $entry; $lwHeights[] = $height ?? 0.0; }
+}
+$highTidesStr  = $highTides !== [] ? implode(' / ', $highTides) : '—';
+$lowTidesStr   = $lowTides  !== [] ? implode(' / ', $lowTides)  : '—';
+$tidalRange    = ($hwHeights !== [] && $lwHeights !== []) ? max($hwHeights) - min($lwHeights) : null;
+$tidalCoeffStr = $tidalRange !== null
+    ? tideCoeffLabel($tidalRange)
+    : ($tidesApiKey !== '' ? '—' : 'Configurar clave API');
 
 $sunDecl   = sunDeclination($date);
 $sunsetAz  = 360 - (int)riseAzimuth($sunDecl, $lat);
@@ -738,7 +855,9 @@ $vlSetAz   = 360 - $vlRiseAz;
         <h2>Resumen de tiempos</h2>
         <table class="times">
           <tr class="orange"><td>🌅 Puesta del Sol</td><td><?= renderSliderTimeLink($sunset) ?><?= renderNextDayBadge($sunset) ?></td></tr>
+          <tr class="golden"><td>🌇 Hora dorada (tarde)</td><td><?= htmlspecialchars($goldenHours['eveningStart'], ENT_QUOTES, 'UTF-8') ?> – <?= htmlspecialchars($goldenHours['eveningEnd'], ENT_QUOTES, 'UTF-8') ?></td></tr>
           <tr><td>☀️ Salida del Sol</td><td><?= renderSliderTimeLink($sunrise) ?><?= renderNextDayBadge($sunrise) ?></td></tr>
+          <tr class="golden"><td>🌄 Hora dorada (mañana)</td><td><?= htmlspecialchars($goldenHours['morningStart'], ENT_QUOTES, 'UTF-8') ?> – <?= htmlspecialchars($goldenHours['morningEnd'], ENT_QUOTES, 'UTF-8') ?></td></tr>
           <?php if ($moonRiseFirst): ?>
           <tr><td>☾ Salida de la Luna</td><td><?= renderSliderTimeLink($moonRise, $moonRiseNextDay) ?><?= renderNextDayBadge($moonRise, $moonRiseNextDay) ?></td></tr>
           <tr><td>☽ Puesta de la Luna</td><td><?= renderSliderTimeLink($moonSet, $moonSetNextDay) ?><?= renderNextDayBadge($moonSet, $moonSetNextDay) ?></td></tr>
@@ -754,6 +873,9 @@ $vlSetAz   = 360 - $vlRiseAz;
           <tr class="violet"><td>✣ Salida del Centro Galáctico</td><td><?= renderSliderTimeLink($gcRise) ?><?= renderNextDayBadge($gcRise) ?></td></tr>
           <tr class="violet"><td>★ Mejor momento Centro Galáctico</td><td><?= $gcBest ?></td></tr>
           <tr class="violet"><td>○ Puesta del Centro Galáctico</td><td><?= renderSliderTimeLink($gcSet) ?><?= renderNextDayBadge($gcSet) ?></td></tr>
+          <tr class="teal"><td>🌊 Pleamar</td><td><?= htmlspecialchars($highTidesStr, ENT_QUOTES, 'UTF-8') ?></td></tr>
+          <tr class="teal"><td>🌊 Bajamar</td><td><?= htmlspecialchars($lowTidesStr, ENT_QUOTES, 'UTF-8') ?></td></tr>
+          <tr class="teal"><td>📊 Coef. marea</td><td><?= htmlspecialchars($tidalCoeffStr, ENT_QUOTES, 'UTF-8') ?></td></tr>
         </table>
       </section>
       <section class="card info-card">
