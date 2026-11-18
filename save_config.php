@@ -45,6 +45,7 @@ $normalizeVisualizationSettings = static function ($value, array $fallback): arr
         'moonPath' => true,
         'vlMarkers' => true,
         'mwPath' => true,
+        'mwImage' => true,
         'autoSpeed' => true,
     ];
     $source = $fallback;
@@ -94,6 +95,7 @@ $current = [
         'moonPath' => true,
         'vlMarkers' => true,
         'mwPath' => true,
+        'mwImage' => true,
         'autoSpeed' => true,
     ],
     'focalPreset' => 'na',

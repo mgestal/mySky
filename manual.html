@@ -86,6 +86,8 @@ h1{margin:0;font-size:34px;line-height:1.1}
         <ul>
           <li><strong>Vista 360</strong>: cielo circular completo para orientacion global. Muestra posicion del Sol, Luna, Via Lactea, Centro Galactico y objetos celestes por azimut. Arrastrable para rotar. Soporta capa de satelite (toggle + zoom + Ctrl+drag). Si mueves el mapa satelite con <strong>Ctrl+arrastrar</strong>, el centro de ese mapa pasa a alimentar las coordenadas usadas por la vista Perfil.</li>
           <li><strong>Panoramica</strong>: vista horizontal arrastrable, orientada mirando al Sur (izquierda = E/SE, centro = S, derecha = SO/O). Util para planificar encuadres fotograficos. Incluye selector de focal simulada (n/a, 16mm, 35mm, 50mm, 200mm).</li>
+          <li><strong>Cielo real</strong> (capa activa por defecto): en Vista 360 y Panoramica, por la noche se dibujan ~1600 estrellas reales (hasta magnitud 5) en su posicion correcta para la ubicacion, dia y hora seleccionados, y se mueven al cambiar la hora o la fecha. El tamano depende del brillo y el color del tipo espectral; durante el crepusculo solo aparecen las mas brillantes y el fondo se oscurece segun la altura del Sol. Con la capa <strong>Constelaciones</strong> activa se anaden las lineas de todas las constelaciones y los nombres de las estrellas principales. Desactivando <strong>Cielo real</strong> se vuelve a la imagen fija de fondo.</li>
+          <li><strong>Imagen de la Vía Láctea</strong> (dentro de Cielo real): se superpone una fotografía real del cielo de la misión Gaia de la ESA, proyectada en su posición correcta para la ubicación, el día y la hora, y oculta tras el perfil del horizonte. Su brillo aumenta según avanza el crepúsculo, se atenúa cerca del horizonte por la extinción atmosférica y con la Luna sobre el horizonte según su iluminación. Se puede desactivar en Configuración &rarr; Visibilidad en gráficas (<em>Imagen de la Vía Láctea</em>). Créditos: ESA/Gaia/DPAC, CC BY-SA 3.0 IGO.</li>
           <li><strong>Inclinacion</strong>: estimacion vertical de la Via Lactea con referencia del Centro Galactico. Muestra la inclinacion aparente del arco en encuadre 3:2. Incluye selector de focal simulada.</li>
           <li><strong>Perfil</strong>: incrusta Peakfinder para consultar el relieve del terreno alrededor de la ubicacion activa. Incluye enlace directo para abrir la misma vista en Peakfinder en una pestaña externa.</li>
         </ul>
@@ -101,6 +103,7 @@ h1{margin:0;font-size:34px;line-height:1.1}
       <section class="card" id="timeline">
         <h2>4. Timeline y selector de dia</h2>
         <p>La barra temporal representa la noche de ocaso a amanecer e incluye hitos codificados por color:</p>
+        <p>El slider horario abarca desde las <strong>17:00</strong> hasta las <strong>10:00 del dia siguiente</strong>. Cuando varios hitos caen cerca, sus etiquetas se distribuyen en filas para que no se solapen.</p>
         <ul>
           <li><span style="color:#ffae20">■</span> Ocaso / Amanecer</li>
           <li><span style="color:#a0a8b0">■</span> Crepusculo astronomico (noche oscura)</li>

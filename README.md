@@ -8,11 +8,12 @@ Visor astronomico web con cuatro modos de representacion, timeline nocturno, sel
 - Vista panoramica arrastrable para planificacion de encuadres.
 - Vista de inclinacion orientada al centro galactico (centrada en la card).
 - Vista de perfil del terreno embebida desde Peakfinder.
-- Timeline nocturno con hitos: ocaso, crepusculo astronomico, salida/ocultacion de Via Lactea, salida/puesta del Centro Galactico y amanecer.
+- Timeline nocturno de 17:00 a 10:00 del dia siguiente, con hitos de ocaso, crepusculo astronomico, Via Lactea y Centro Galactico.
 - Selector de dia: rango desde hoy hasta +2 meses, con label flotante de fecha al arrastrar.
 - Panel de datos astronomicos (Altura y Azimut del CG, altura maxima y inclinacion de la Via Lactea) debajo de las tres vistas.
 - Condiciones meteorologicas actuales y prevision compacta en subcards (+6h, +12h, +24h, +72h).
 - Capas de objetos celestes: planetas, constelaciones y deep-sky.
+- Imagen real de la Via Lactea (mapa de Gaia EDR3, ESA/Gaia/DPAC, CC BY-SA 3.0 IGO) proyectada en las vistas 360 y Panoramica; se regenera con `tools/prepare_gaia_texture.py`.
 - Busqueda de objetos y resaltado en el mapa.
 - Configuracion de ubicacion con:
   - Nombre de ubicacion.
@@ -49,6 +50,7 @@ Boton **Perfil** en la fila de botones de la card de Simulacion (junto a 360°, 
 - **Columna izquierda**: resumen de tiempos astronomicos, informacion del calculo y leyenda.
 - **Zona central**: visor (360 / Panoramica / Inclinacion / Perfil), panel de datos, timeline horario y selector de dia.
 - **Columna derecha**: condiciones meteorologicas actuales + prevision, capas de objetos celestes.
+- **Movil/PWA**: navegacion inferior entre Resumen, 360°, Panoramica, Inclinacion, Perfil, Favoritas y Condiciones. La pestaña seleccionada se recuerda en el dispositivo; en escritorio se mantiene el layout de columnas.
 
 ## Archivos clave
 

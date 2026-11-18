@@ -17,6 +17,7 @@ $defaultConfig = [
     'moonPath' => true,
     'vlMarkers' => true,
     'mwPath' => true,
+    'mwImage' => true,
     'autoSpeed' => true,
   ],
   'focalPreset' => 'na',
@@ -114,7 +115,7 @@ if (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $date)) {
 
 $timeParamRaw = $_GET['t'] ?? 0;
 $timeParam = is_scalar($timeParamRaw) ? (int)$timeParamRaw : 0;
-$timeParam = max(-240, min(600, $timeParam));
+$timeParam = max(-420, min(600, $timeParam));
 $sliderValue = 1440 + $timeParam;
 
 $current = new DateTimeImmutable($date . ' 12:00:00', $tz);
@@ -193,7 +194,7 @@ function sliderValueForTime(string $hhmm, ?bool $forceNextDay = null): ?int {
   $mins = ((int)$m[1]) * 60 + (int)$m[2];
   $isNextDay = $forceNextDay ?? ($mins < 12 * 60);
   $value = $isNextDay ? 1440 + $mins : $mins;
-  if ($value < 1200 || $value > 2040) return null;
+  if ($value < 1020 || $value > 2040) return null;
   return $value;
 }
 
@@ -368,7 +369,7 @@ function fetchWeatherData(float $lat, float $lon): array {
     'longitude' => $lon,
     'timezone' => 'Europe/Madrid',
     'current' => 'temperature_2m,relative_humidity_2m,wind_speed_10m,cloud_cover,weather_code',
-    'hourly' => 'temperature_2m,relative_humidity_2m,wind_speed_10m,cloud_cover,weather_code',
+    'hourly' => 'temperature_2m,relative_humidity_2m,wind_speed_10m,cloud_cover,cloud_cover_high,cloud_cover_mid,cloud_cover_low,weather_code,precipitation_probability,visibility',
     'forecast_hours' => 80,
   ]);
   $url = 'https://api.open-meteo.com/v1/forecast?' . $query;
@@ -455,6 +456,56 @@ function buildWeatherForecastByOffset(array $hourly, array $offsetHours): array 
   }
 
   return $result;
+}
+
+function buildWeatherDetailedForecast(array $hourly): array {
+  $times = $hourly['time'] ?? null;
+  if (!is_array($times) || $times === []) {
+    return [];
+  }
+
+  $tz = new DateTimeZone('Europe/Madrid');
+  $now = new DateTimeImmutable('now', $tz);
+  $nowTime = strtotime($now->format('Y-m-d H:00'));
+  
+  $result = [];
+  foreach ($times as $idx => $timeRaw) {
+    if (!is_string($timeRaw)) {
+      continue;
+    }
+    $dt = DateTimeImmutable::createFromFormat('Y-m-d\\TH:i', $timeRaw, $tz);
+    if ($dt === false) {
+      continue;
+    }
+    
+    $timeTs = strtotime($dt->format('Y-m-d H:i'));
+    if ($timeTs < $nowTime) {
+      continue;
+    }
+
+    $cloudHigh = isset($hourly['cloud_cover_high'][$idx]) ? (int)round((float)$hourly['cloud_cover_high'][$idx]) : 0;
+    $cloudMid = isset($hourly['cloud_cover_mid'][$idx]) ? (int)round((float)$hourly['cloud_cover_mid'][$idx]) : 0;
+    $cloudLow = isset($hourly['cloud_cover_low'][$idx]) ? (int)round((float)$hourly['cloud_cover_low'][$idx]) : 0;
+    $cloudTotal = isset($hourly['cloud_cover'][$idx]) ? (int)round((float)$hourly['cloud_cover'][$idx]) : 0;
+    $rainProb = isset($hourly['precipitation_probability'][$idx]) ? (int)round((float)$hourly['precipitation_probability'][$idx]) : 0;
+    $humidity = isset($hourly['relative_humidity_2m'][$idx]) ? (int)round((float)$hourly['relative_humidity_2m'][$idx]) : 0;
+    $windSpeed = isset($hourly['wind_speed_10m'][$idx]) ? (int)round((float)$hourly['wind_speed_10m'][$idx]) : 0;
+    $visibility = isset($hourly['visibility'][$idx]) ? (int)round((float)$hourly['visibility'][$idx] / 1000) : 0;
+    
+    $result[] = [
+      'time' => $dt->format('H:i'),
+      'cloudHigh' => $cloudHigh,
+      'cloudMid' => $cloudMid,
+      'cloudLow' => $cloudLow,
+      'cloudTotal' => $cloudTotal,
+      'rainProb' => $rainProb,
+      'humidity' => $humidity,
+      'windSpeed' => $windSpeed,
+      'visibility' => $visibility,
+    ];
+  }
+
+  return array_slice($result, 0, 14);
 }
 
 // --- Golden hour & tidal helpers ---
@@ -730,6 +781,9 @@ $weatherForecast = buildWeatherForecastByOffset(
   (isset($weatherData['hourly']) && is_array($weatherData['hourly'])) ? $weatherData['hourly'] : [],
   [6, 12, 24, 72]
 );
+$weatherDetailed = buildWeatherDetailedForecast(
+  (isset($weatherData['hourly']) && is_array($weatherData['hourly'])) ? $weatherData['hourly'] : []
+);
 
 // Golden hour
 $goldenHours = goldenHourTimes($lat, $lon, $date);
@@ -768,6 +822,7 @@ $vlSetAz   = 360 - $vlRiseAz;
 <html lang="es">
 <head>
 <meta charset="utf-8">
+<script>try{if(localStorage.getItem("nightMode")==="1")document.documentElement.classList.add("night-mode");}catch(e){}</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>MySky @ <?= htmlspecialchars($locationName) ?></title>
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -803,6 +858,10 @@ $vlSetAz   = 360 - $vlRiseAz;
 .constellation-m{color:var(--cyan)}
 .deepsky-m{color:#ff9cc8}
 .horizon-fill{fill:#000;opacity:1}
+.star-field{pointer-events:none}
+.mw-image{pointer-events:none}
+.star-field .const-line{fill:none;stroke:rgba(120,170,230,.32);stroke-width:1;stroke-linecap:round;stroke-linejoin:round}
+.star-field .star-name{fill:rgba(205,222,245,.78);font-size:11px;font-weight:700;paint-order:stroke;stroke:rgba(2,6,14,.85);stroke-width:3px}
 .horizon-profile-360{fill:none;stroke:#040404;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;opacity:.995;filter:none}
 .horizon-profile-panorama{fill:none;stroke:rgba(170,208,238,.62);stroke-width:2.15;stroke-linecap:round;stroke-linejoin:round;opacity:.98;filter:drop-shadow(0 0 4px rgba(120,184,238,.45))}
 .panorama-ground-mask{display:none}
@@ -834,6 +893,8 @@ $vlSetAz   = 360 - $vlRiseAz;
 #satellite360 .leaflet-control-attribution{display:none}
 .sky-bg-360.hidden{display:none}
 .timeline-labels span.timeline-pin-right{transform:translateX(-100%);text-align:right}
+.timeline .hours{position:relative;display:block;height:16px}
+.timeline .hours span{position:absolute;top:0;transform:translateX(-50%);white-space:nowrap}
 .config-card{padding:14px 16px}
 .config-card p{margin:0;color:#cedaeb;line-height:1.45}
 .config-open-btn{width:100%;display:block;text-align:center;text-decoration:none;background:#18324f;border:1px solid #2f5c8c;color:#dce7f5;border-radius:10px;padding:12px;font-weight:900;cursor:pointer}
@@ -896,12 +957,48 @@ $vlSetAz   = 360 - $vlRiseAz;
 .location-name-dialog{max-width:600px;width:min(600px,100%)}
 .location-name-dialog .config-fields{gap:14px}
 .location-name-dialog .config-fields-actions{margin-top:4px}
-.view-toggle{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;width:min(560px,100%)}
+.view-toggle{display:flex;gap:6px;justify-content:center;width:100%}
 .view-toggle button{padding:8px 8px;font-size:9px;line-height:1.1;white-space:nowrap;min-width:0}
+.page{max-width:2400px;padding:18px 16px 28px}
+.view-toggle .layout-toggle{margin-left:14px;background:transparent;border-color:#3d5878;color:#cfe0f5}
+.view-toggle .layout-toggle[aria-pressed="true"]{background:#18324f;border-color:#4d93ff;color:#fff}
+@media(min-width:761px){
+  body.layout-focus .layout{grid-template-columns:minmax(0,1fr)!important}
+  body.layout-focus .layout>aside{display:none!important}
+  body.layout-focus .sky-stage{max-width:min(1100px,calc(100vh - 120px))}
+  body.layout-focus .sky-panel{max-width:calc((100vh - 140px) * 1000 / 445);margin-left:auto;margin-right:auto}
+  body.layout-focus .terrain-frame{height:min(860px,calc(100vh - 200px))}
+}
+@media(max-width:760px){.view-toggle .layout-toggle{display:none}}
+.view-toggle .night-toggle{margin-left:6px;background:transparent;border-color:#6b2a2a;color:#ff9b8f}
+.view-toggle .night-toggle[aria-pressed="true"]{background:#3a0c0c;border-color:#c0392b;color:#fff}
+/* Modo nocturno: todo a escala de grises y despues multiplicado por rojo (sin verdes ni azules). */
+html.night-mode body::before,html.night-mode body::after{content:"";position:fixed;inset:0;pointer-events:none;z-index:2147483646}
+html.night-mode body::before{-webkit-backdrop-filter:grayscale(1) contrast(1.1);backdrop-filter:grayscale(1) contrast(1.1)}
+html.night-mode body::after{z-index:2147483647;background:#ff2a14;mix-blend-mode:multiply}
+html.night-mode{color-scheme:dark}
 .terrain-stage{margin-top:16px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#071120}
 .terrain-toolbar{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 12px;border-bottom:1px solid var(--line);background:rgba(8,17,30,.82);color:#dce9fb;font-size:13px;font-weight:700}
 .terrain-link{display:inline-flex;align-items:center;justify-content:center;text-decoration:none;background:#18324f;border:1px solid #2f5c8c;color:#dce7f5;border-radius:8px;padding:7px 10px;font-size:12px;font-weight:900;white-space:nowrap}
 .terrain-frame{display:block;width:100%;height:560px;border:0;background:#040b16}
+.meteo-stage{margin-top:16px;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:#071120;padding:16px}
+.meteo-container{display:flex;flex-direction:column;gap:12px}
+.meteo-container h2{margin:0 0 8px;color:#f1f7ff;font-size:16px;font-weight:800}
+.meteo-table-wrapper{overflow-x:auto;border-radius:8px;background:rgba(255,255,255,.03);border:1px solid var(--line)}
+.meteo-table{width:100%;border-collapse:collapse;font-size:12px}
+.meteo-table thead{background:rgba(255,255,255,.06);border-bottom:1px solid var(--line);position:sticky;top:0}
+.meteo-table th{padding:10px 8px;text-align:center;color:#cedaeb;font-weight:800;text-transform:uppercase;letter-spacing:.02em;font-size:11px}
+.meteo-table td{padding:8px 6px;text-align:center;color:#d9e8f8;border-bottom:1px solid rgba(43,66,96,.3)}
+.meteo-table tbody tr:hover{background:rgba(255,255,255,.05)}
+.meteo-table .time{text-align:left;font-weight:700;color:#f1f7ff;padding-left:12px}
+.meteo-table .cloud-high{color:#6ba3f5}
+.meteo-table .cloud-mid{color:#9ab862}
+.meteo-table .cloud-low{color:#d89b5b}
+.meteo-table .cloud-total{color:#e8b4a5}
+.meteo-table .rain-prob{color:#7dd8c4}
+.meteo-table .humidity{color:#b8a8d9}
+.meteo-table .wind{color:#6ba3f5}
+.meteo-table .visibility{color:#a8c9d9}
 .time-jump-link{color:#8fc8ff;text-decoration:none;border-bottom:1px dashed rgba(143,200,255,.55);padding-bottom:1px;font-weight:900}
 .time-jump-link:hover,.time-jump-link:focus-visible{color:#c8e7ff;border-bottom-color:#c8e7ff;outline:none}
 .time-next-day{color:#32d4ff;font-weight:bold}
@@ -917,6 +1014,7 @@ $vlSetAz   = 360 - $vlRiseAz;
 .planning-icon-btn{width:44px;height:42px;display:inline-flex;align-items:center;justify-content:center;padding:0;font-size:18px;line-height:1}
 .planning-share-url{font-size:12px;color:#9eb1cc;word-break:break-all;min-height:18px}
 .planning-status{font-size:12px;color:#9eb1cc;min-height:18px}
+.planning-description{font-size:12px;color:#7d93b3;min-height:16px;margin-top:2px}
 .panorama-tools-row{display:flex;align-items:stretch;justify-content:space-between;gap:10px;margin-top:10px;margin-bottom:10px}
 .panorama-tools-row .focal-control-panorama{margin:0;flex:0 0 auto}
 .panorama-info-card{flex:1 1 auto;min-width:0;display:flex;align-items:center;padding:8px 11px;border:1px solid rgba(80,120,170,.7);border-radius:8px;background:rgba(8,17,30,.72);backdrop-filter:blur(4px);color:#dce9fb;font-size:13px;font-weight:700;line-height:1.35}
@@ -925,12 +1023,47 @@ $vlSetAz   = 360 - $vlRiseAz;
 @media(max-width:900px){.terrain-frame{height:460px}}
 @media(max-width:640px){.view-toggle button{padding:7px 5px;font-size:10px}}
 @media(max-width:900px){.panorama-tools-row{flex-direction:column;align-items:stretch}.panorama-tools-row .focal-control-panorama{width:100%;justify-content:space-between}.panorama-info-card{font-size:12px}}
+.mobile-app-tabs{display:none}
+@media(max-width:760px){
+  html.mobile-app-tabs-ready body{padding-bottom:calc(78px + env(safe-area-inset-bottom))}
+  html.mobile-app-tabs-ready .mobile-app-tabs{position:fixed;z-index:1000;inset:auto 0 0;display:flex;gap:4px;overflow-x:auto;overscroll-behavior-x:contain;-webkit-overflow-scrolling:touch;scrollbar-width:none;padding:7px 8px calc(7px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:rgba(5,13,24,.96);backdrop-filter:blur(12px)}
+  html.mobile-app-tabs-ready .mobile-app-tabs::-webkit-scrollbar{display:none}
+  .mobile-app-tab{flex:1 0 72px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:54px;padding:5px 4px;background:transparent;border:1px solid transparent;border-radius:9px;color:#9eb1cc;font-size:10px;font-weight:800;line-height:1.1;white-space:nowrap}
+  .mobile-app-tab .mobile-app-tab-icon{font-size:17px;line-height:1}
+  .mobile-app-tab[aria-current="page"]{color:#eef7ff;background:#18324f;border-color:#2f5c8c}
+  .mobile-app-tab:focus-visible{outline:2px solid #8fc8ff;outline-offset:1px}
+  html.mobile-app-tabs-ready body[data-mobile-tab] .layout>.main,
+  html.mobile-app-tabs-ready body[data-mobile-tab] .layout>aside{display:none!important}
+  html.mobile-app-tabs-ready body[data-mobile-tab="summary"] .layout>.main,
+  html.mobile-app-tabs-ready body[data-mobile-tab="summary"] .layout>aside:not(.right-column){display:block!important}
+  html.mobile-app-tabs-ready body[data-mobile-tab="summary"] .hero-head .controls,
+  html.mobile-app-tabs-ready body[data-mobile-tab="summary"] .hero .view-pane{display:none!important}
+  html.mobile-app-tabs-ready body[data-mobile-tab="360"] .layout>.main,
+  html.mobile-app-tabs-ready body[data-mobile-tab="panorama"] .layout>.main,
+  html.mobile-app-tabs-ready body[data-mobile-tab="inclination"] .layout>.main,
+  html.mobile-app-tabs-ready body[data-mobile-tab="terrain"] .layout>.main,
+  html.mobile-app-tabs-ready body[data-mobile-tab="meteo"] .layout>.main{display:block!important}
+  html.mobile-app-tabs-ready body[data-mobile-tab] .hero .view-pane{display:none!important}
+  html.mobile-app-tabs-ready body[data-mobile-tab="360"] #view360,
+  html.mobile-app-tabs-ready body[data-mobile-tab="panorama"] #viewPanorama,
+  html.mobile-app-tabs-ready body[data-mobile-tab="inclination"] #viewInclination,
+  html.mobile-app-tabs-ready body[data-mobile-tab="terrain"] #viewTerrain,
+  html.mobile-app-tabs-ready body[data-mobile-tab="meteo"] #viewMeteo{display:block!important}
+  html.mobile-app-tabs-ready body[data-mobile-tab="favorites"] .layout>.right-column,
+  html.mobile-app-tabs-ready body[data-mobile-tab="conditions"] .layout>.right-column{display:flex!important}
+  html.mobile-app-tabs-ready body[data-mobile-tab="favorites"] .right-column>.note,
+  html.mobile-app-tabs-ready body[data-mobile-tab="conditions"] .right-column>.note{display:none!important}
+  html.mobile-app-tabs-ready body[data-mobile-tab="favorites"] .right-column>.favorite-card,
+  html.mobile-app-tabs-ready body[data-mobile-tab="favorites"] .right-column>.planning-card,
+  html.mobile-app-tabs-ready body[data-mobile-tab="conditions"] .right-column>.conditions-card{display:grid!important}
+  html.mobile-app-tabs-ready .hero-head{flex-wrap:wrap}
+}
 </style>
 </head>
 <body>
 <div class="page">
   <header class="top">
-    <div><h1 id="locationTitle"><?= htmlspecialchars($locationName) ?></h1><div id="locationSubtitle" class="subtitle"><?= htmlspecialchars(coordLabel($lat, 'N', 'S')) ?>, <?= htmlspecialchars(coordLabel($lon, 'E', 'O')) ?></div></div>
+    <div><h1 id="locationTitle"><img src="favicon.svg" width="35" height="35" alt="Icono de la aplicación"> <?= htmlspecialchars($locationName) ?></h1><div id="locationSubtitle" class="subtitle"><?= htmlspecialchars(coordLabel($lat, 'N', 'S')) ?>, <?= htmlspecialchars(coordLabel($lon, 'E', 'O')) ?></div></div>
     <form method="get" class="date-form">
       <label for="date">Fecha:</label>
       <input id="date" class="date-input" type="date" name="date" value="<?= htmlspecialchars($date) ?>" required>
@@ -960,6 +1093,17 @@ $vlSetAz   = 360 - $vlRiseAz;
       </div>
     </form>
   </header>
+
+  <nav class="mobile-app-tabs" aria-label="Secciones de la aplicación">
+    <button type="button" class="mobile-app-tab" data-mobile-tab-target="summary" aria-current="page"><span class="mobile-app-tab-icon" aria-hidden="true">🕒</span><span>Resumen</span></button>
+    <button type="button" class="mobile-app-tab" data-mobile-tab-target="360"><span class="mobile-app-tab-icon" aria-hidden="true">🌌</span><span>360°</span></button>
+    <button type="button" class="mobile-app-tab" data-mobile-tab-target="panorama"><span class="mobile-app-tab-icon" aria-hidden="true">🌄</span><span>Panorámica</span></button>
+    <button type="button" class="mobile-app-tab" data-mobile-tab-target="inclination"><span class="mobile-app-tab-icon" aria-hidden="true">📐</span><span>Inclinación</span></button>
+    <button type="button" class="mobile-app-tab" data-mobile-tab-target="terrain"><span class="mobile-app-tab-icon" aria-hidden="true">🏔️</span><span>Perfil</span></button>
+    <button type="button" class="mobile-app-tab" data-mobile-tab-target="favorites"><span class="mobile-app-tab-icon" aria-hidden="true">📍</span><span>Favoritas</span></button>
+    <button type="button" class="mobile-app-tab" data-mobile-tab-target="conditions"><span class="mobile-app-tab-icon" aria-hidden="true">🌤️</span><span>Condiciones</span></button>
+    <button type="button" class="mobile-app-tab" data-mobile-tab-target="meteo"><span class="mobile-app-tab-icon" aria-hidden="true">⛅</span><span>Meteo</span></button>
+  </nav>
 
   <div class="layout">
     <aside>
@@ -1010,20 +1154,37 @@ $vlSetAz   = 360 - $vlRiseAz;
     </aside>
 
     <main class="main">
+      <section class="card views-selector-card" style="padding: 12px 16px; margin-bottom: 18px;">
+        <div class="view-toggle">
+          <button type="button" id="btn360" class="active">Vista 360°</button>
+          <button type="button" id="btnPanorama">Panorámica</button>
+          <button type="button" id="btnInclination">Inclinación</button>
+          <button type="button" id="btnTerrain">Perfil </button>
+          <button type="button" id="btnMeteo">Meteo</button>
+          <button type="button" id="btnLayoutFocus" class="layout-toggle" aria-pressed="false" title="Ocultar los paneles laterales para ampliar la vista central">Ocultar paneles</button>
+          <button type="button" id="btnNightMode" class="night-toggle" aria-pressed="false" title="Modo nocturno: tonos rojos para no deslumbrar">Modo nocturno</button>
+        </div>
+      </section>
+
       <section class="card hero">
         <div class="hero-head">
-          <div>
-            <h1>MySky App</h1>
-            <p>Planificación fotográfica</p>
-          </div>
+
           <div class="controls">
-            <div class="controls-row">
-              <div class="view-toggle">
-                <button type="button" id="btn360" class="active">Vista 360°</button>
-                <button type="button" id="btnPanorama">Panorámica</button>
-                <button type="button" id="btnInclination">Inclinación</button>
-                <button type="button" id="btnTerrain">Perfil &nbsp; </button>
+            <div class="controls-row compact-right" style="justify-content: space-between; align-items: center;">
+              <div id="satelliteControlsRow" class="controls-row compact-right" style="margin: 0; width: auto;">
+                <div class="sat-block" style="align-items: flex-start;">
+                  <div class="sat-layer-controls">
+                    <label class="switch-label">Horizonte <input id="horizonLayerToggle" type="checkbox" checked><span class="switch"></span></label>
+                    <label class="switch-label">Capa satélite <input id="satelliteLayerToggle" type="checkbox"><span class="switch"></span></label>
+                    <div class="sat-zoom-controls">
+                      <button type="button" id="satZoomOut" class="sat-zoom-btn" aria-label="Alejar mapa satélite">-</button>
+                      <button type="button" id="satZoomIn" class="sat-zoom-btn" aria-label="Acercar mapa satélite">+</button>
+                    </div>
+                  </div>
+                  <span class="sat-drag-hint" style="text-align: left;">Ctrl + arrastrar: mover mapa</span>
+                </div>
               </div>
+              <div class="panorama-help" style="position: static; display: inline-block;">Arrastra para rotar · <strong id="heading360">N · 0°</strong></div>
             </div>
             <div class="controls-row compact-right">
               <div class="auto-speed-row" id="autoSpeedRow">
@@ -1036,25 +1197,11 @@ $vlSetAz   = 360 - $vlRiseAz;
                 </div>
               </div>
             </div>
-            <div id="satelliteControlsRow" class="controls-row compact-right">
-              <div class="sat-block">
-                <div class="sat-layer-controls">
-                  <label class="switch-label">Horizonte <input id="horizonLayerToggle" type="checkbox" checked><span class="switch"></span></label>
-                  <label class="switch-label">Capa satélite <input id="satelliteLayerToggle" type="checkbox"><span class="switch"></span></label>
-                  <div class="sat-zoom-controls">
-                    <button type="button" id="satZoomOut" class="sat-zoom-btn" aria-label="Alejar mapa satélite">-</button>
-                    <button type="button" id="satZoomIn" class="sat-zoom-btn" aria-label="Acercar mapa satélite">+</button>
-                  </div>
-                </div>
-                <span class="sat-drag-hint">Ctrl + arrastrar: mover mapa</span>
-              </div>
-            </div>
           </div>
         </div>
 
         <div id="view360" class="view-pane active">
           <div class="sky-stage" id="sky360Stage">
-            <div class="panorama-help">Arrastra para rotar · <strong id="heading360">N · 0°</strong></div>
             <div class="sky-bg-360" id="skyBg360"></div>
             <div id="satellite360" aria-label="Capa satélite para orientación sobre terreno"></div>
             <svg id="skySvg360" viewBox="0 0 640 640" role="img" aria-label="Vista circular 360 grados del cielo" style="cursor:grab">
@@ -1064,6 +1211,8 @@ $vlSetAz   = 360 - $vlRiseAz;
               <g id="sky360Rotate">
                 <line class="axis" x1="320" y1="82" x2="320" y2="558"/>
                 <line class="axis" x1="82" y1="320" x2="558" y2="320"/>
+                <image id="mwImage360" class="mw-image" x="82" y="82" width="476" height="476" preserveAspectRatio="none" href="" style="display:none" aria-hidden="true"/>
+                <g id="starField360" class="star-field" aria-hidden="true"></g>
                 <path id="horizonFill360" class="horizon-fill" d=""/>
                 <path id="horizonProfile360" class="horizon-profile-360" d=""/>
                 <path id="sunPath360" class="sun-path-360" d=""/>
@@ -1078,8 +1227,8 @@ $vlSetAz   = 360 - $vlRiseAz;
                 <g id="moonPosition360" class="moon-current" style="--c:#d9d9d9"><circle cx="320" cy="320" r="7"/><text x="332" y="316">Luna</text></g>
                 <?= marker360($vlRiseAz, 'Salida VL', $vlRise, '#56f06a', 238, 'vlRiseMarker360') ?>
                 <?= marker360($vlRiseAz, 'Salida cola VL', $vlRise, '#56f06a', 238, 'vlRiseTailMarker360') ?>
-                <?= marker360($vlSetAz, 'Ocultación cola VL', $vlSet, '#ff4f45', 238, 'vlSetMarker360') ?>
-                <?= marker360($vlSetAz, 'Ocultación VL', $vlSet, '#ff4f45', 238, 'vlSetFrontMarker360') ?>
+                <?= marker360($vlSetAz, 'Ocultación VL', $vlSet, '#ff4f45', 238, 'vlSetMarker360') ?>
+                <?= marker360($vlSetAz, 'Ocultación cola VL', $vlSet, '#ff4f45', 238, 'vlSetFrontMarker360') ?>
                 <?= marker360($gcRiseAz, 'Salida CG', $gcRise, '#b678ff', 238, 'gcRiseMarker360') ?>
                 <?= marker360($gcSetAz, 'Puesta CG', $gcSet, '#4bd7ff', 238, 'gcSetMarker360') ?>
               </g>
@@ -1101,6 +1250,8 @@ $vlSetAz   = 360 - $vlRiseAz;
               <path class="alt" d="M280,430 C330,300 670,300 720,430" />
               <path class="alt" d="M380,430 C410,370 590,370 620,430" />
               <path class="panorama-ground-mask" d="M0 380 L1000 380 L1000 520 L0 520 Z"/>
+              <image id="mwImagePanorama" class="mw-image" x="0" y="0" width="1000" height="520" preserveAspectRatio="none" href="" style="display:none" aria-hidden="true"/>
+              <g id="starFieldPanorama" class="star-field" aria-hidden="true"></g>
               <path id="horizonFillPanorama" class="horizon-fill" d=""/>
               <path id="horizonProfilePanorama" class="horizon-profile-panorama" d=""/>
               <g id="dynamicDirections"></g>
@@ -1181,18 +1332,53 @@ $vlSetAz   = 360 - $vlRiseAz;
           </div>
         </div>
 
-        <aside class="selected-panel">
-          <dl>
-            <dt>Altura Centro Galáctico</dt>
-            <dt>Azimut Centro Galáctico</dt>
-            <dt>Altura máxima Vía Láctea</dt>
-            <dt>Inclinación Vía Láctea</dt>
-            <dd data-stat="gcAlt">42.7°</dd>
-            <dd data-stat="gcAz">187° (S)</dd>
-            <dd data-stat="mwMaxAlt">—</dd>
-            <dd data-stat="mwInclination">—</dd>
-          </dl>
-        </aside>
+        <div id="viewMeteo" class="view-pane">
+          <div class="meteo-stage">
+            <?php if ($weatherDetailed !== []): ?>
+              <div class="meteo-container">
+                <h2>Pronóstico meteorológico - Próximas 14 horas</h2>
+                <div class="meteo-table-wrapper">
+                  <table class="meteo-table">
+                    <thead>
+                      <tr>
+                        <th>Hora local</th>
+                        <th>Nubes altas</th>
+                        <th>Nubes medias</th>
+                        <th>Nubes bajas</th>
+                        <th>Nubes totales</th>
+                        <th>Prob. lluvia</th>
+                        <th>Humedad</th>
+                        <th>Viento</th>
+                        <th>Visibilidad</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      <?php foreach ($weatherDetailed as $item): ?>
+                        <tr>
+                          <td class="time"><?= htmlspecialchars($item['time']) ?></td>
+                          <td class="cloud-high"><?= htmlspecialchars((string)$item['cloudHigh']) ?>%</td>
+                          <td class="cloud-mid"><?= htmlspecialchars((string)$item['cloudMid']) ?>%</td>
+                          <td class="cloud-low"><?= htmlspecialchars((string)$item['cloudLow']) ?>%</td>
+                          <td class="cloud-total"><?= htmlspecialchars((string)$item['cloudTotal']) ?>%</td>
+                          <td class="rain-prob"><?= htmlspecialchars((string)$item['rainProb']) ?>%</td>
+                          <td class="humidity"><?= htmlspecialchars((string)$item['humidity']) ?>%</td>
+                          <td class="wind"><?= htmlspecialchars((string)$item['windSpeed']) ?> km/h</td>
+                          <td class="visibility"><?= htmlspecialchars((string)$item['visibility']) ?> km</td>
+                        </tr>
+                      <?php endforeach; ?>
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            <?php else: ?>
+              <div class="meteo-container">
+                <p>No hay datos meteorológicos disponibles.</p>
+              </div>
+            <?php endif; ?>
+          </div>
+        </div>
+
+
 
         <div class="timeline">
           
@@ -1208,10 +1394,18 @@ $vlSetAz   = 360 - $vlRiseAz;
           </div>
           <div class="bar">
             <div class="seg sunset"></div><div class="seg night"></div><div class="seg mw"></div><div class="seg gc"></div><div class="seg best"></div><div class="seg redseg"></div><div id="dawnSeg" class="seg dawn"></div>
-            <input id="hourSlider" type="range" min="1200" max="2040" value="<?= $sliderValue ?>" step="5">
+            <input id="hourSlider" type="range" min="1020" max="2040" value="<?= $sliderValue ?>" step="5">
             <div id="thumbLabel">03:30</div>
           </div>
-          <div class="hours"><span>20:00</span><span>22:00</span><span>00:00</span><span>02:00</span><span>04:00</span><span>06:00</span><span>08:00</span><span>10:00</span></div>
+          <div class="hours">
+            <span data-time="17:00">17:00</span>
+            <span data-time="20:00">20:00</span>
+            <span data-time="23:00">23:00</span>
+            <span data-time="02:00">02:00</span>
+            <span data-time="05:00">05:00</span>
+            <span data-time="08:00">08:00</span>
+            <span data-time="10:00">10:00</span>
+          </div>
         </div>
       </section>
 
@@ -1226,6 +1420,19 @@ $vlSetAz   = 360 - $vlRiseAz;
         </div>
       </section>
 
+              <aside class="selected-panel">
+          <dl>
+            <dt>Altura Centro Galáctico</dt>
+            <dt>Azimut Centro Galáctico</dt>
+            <dt>Altura máxima Vía Láctea</dt>
+            <dt>Inclinación Vía Láctea</dt>
+            <dd data-stat="gcAlt">42.7°</dd>
+            <dd data-stat="gcAz">187° (S)</dd>
+            <dd data-stat="mwMaxAlt">—</dd>
+            <dd data-stat="mwInclination">—</dd>
+          </dl>
+        </aside>
+
     </main>
     <aside class="right-column">
       <section class="card note favorite-card">
@@ -1239,6 +1446,7 @@ $vlSetAz   = 360 - $vlRiseAz;
         <select id="planningSelect">
           <option value="">Seleccionar planificación...</option>
         </select>
+        <div id="planningSelectDescription" class="planning-description"></div>
         <div id="planningStatus" class="planning-status"></div>
       </section>
       <section class="card note conditions-card">
@@ -1269,6 +1477,7 @@ $vlSetAz   = 360 - $vlRiseAz;
         <h2>Capas de objetos celestes</h2>
         <p>Activa planetas, constelaciones y deep-sky, y busca objetos concretos para resaltarlos en el mapa.</p>
         <div class="layers-legend">
+          <button type="button" class="layer-pill active" data-layer="starField">Cielo real</button>
           <button type="button" class="layer-pill" data-layer="planets">Planetas</button>
           <button type="button" class="layer-pill" data-layer="constellations">Constelaciones</button>
           <button type="button" class="layer-pill" data-layer="deepSky">Deep-sky</button>
@@ -1358,6 +1567,7 @@ $vlSetAz   = 360 - $vlRiseAz;
           <label class="config-vis-label"><input type="checkbox" id="visMoonPath" checked> Arco recorrido Luna</label>
           <label class="config-vis-label"><input type="checkbox" id="visVlMarkers" checked> Marcadores VL (salida/ocultación)</label>
           <label class="config-vis-label"><input type="checkbox" id="visMwPath" checked> Arco recorrido Vía Láctea</label>
+          <label class="config-vis-label"><input type="checkbox" id="visMwImage" checked> Imagen de la Vía Láctea (cielo real)</label>
           <label class="config-vis-label"><input type="checkbox" id="visAutoSpeed" checked> Controles de animación (Auto / Velocidad)</label>
         </div>
       </div>
@@ -1400,6 +1610,7 @@ $vlSetAz   = 360 - $vlRiseAz;
         <select id="planningManagerSelect">
           <option value="">Selecciona una planificación...</option>
         </select>
+        <div id="planningManagerSelectDescription" class="planning-description"></div>
       </label>
       <div class="config-fields-actions">
         <button type="button" id="renamePlanningBtn" class="config-secondary-btn">Renombrar</button>
@@ -1444,6 +1655,7 @@ window.ASTRO_DATA = {
   favoriteLocations: <?= js($favorites) ?>,
   dayBaseDate: <?= js($todayDateObj->format('Y-m-d')) ?>,
   moonIllumination: <?= js($moonIllumination) ?>,
+  milkyWayTextureVersion: <?= js(is_file(__DIR__.'/milkyway.jpg') ? filemtime(__DIR__.'/milkyway.jpg') : 0) ?>,
   sunrise: <?= js($sunrise) ?>,
   sunset: <?= js($sunset) ?>,
   vlRise: <?= js($vlRise) ?>,
@@ -1461,9 +1673,12 @@ window.ASTRO_DATA = {
 };
 </script>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
-<script src="app.js"></script>
+<script src="stars.js?v=<?= filemtime(__DIR__.'/stars.js') ?>"></script>
+<script src="milkyway.js?v=<?= filemtime(__DIR__.'/milkyway.js') ?>"></script>
+<script src="app.js?v=<?= filemtime(__DIR__.'/app.js') ?>"></script>
 <footer style="text-align:center;padding:20px;color:#999;font-size:14px;border-top:1px solid #333;margin-top:40px;">
   © 2026 Marcos Gestal. Todos los derechos reservados.
+  <div style="margin-top:6px;font-size:12px;color:#7f8ea3">Imagen de la Vía Láctea: <a href="https://sci.esa.int/web/gaia/-/the-colour-of-the-sky-from-gaia-s-early-data-release-3-equirectangular-projection" target="_blank" rel="noopener" style="color:#9fb3cc">ESA/Gaia/DPAC</a> (agradecimiento: A. Moitinho), licencia <a href="https://creativecommons.org/licenses/by-sa/3.0/igo/" target="_blank" rel="noopener" style="color:#9fb3cc">CC BY-SA 3.0 IGO</a>; recortada, volteada y sin fondo difuso.</div>
 </footer>
 </body>
 </html>

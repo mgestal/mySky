@@ -43,10 +43,12 @@ btn360=document.getElementById('btn360'),
 btnPanorama=document.getElementById('btnPanorama'),
 btnInclination=document.getElementById('btnInclination'),
 btnTerrain=document.getElementById('btnTerrain'),
+btnMeteo=document.getElementById('btnMeteo'),
 view360=document.getElementById('view360'),
 viewPanorama=document.getElementById('viewPanorama'),
 viewInclination=document.getElementById('viewInclination'),
 viewTerrain=document.getElementById('viewTerrain'),
+viewMeteo=document.getElementById('viewMeteo'),
 terrainIframe=document.getElementById('terrainIframe'),
 terrainOpenExternal=document.getElementById('terrainOpenExternal'),
 nowMarker360=document.getElementById('nowMarker360'),
@@ -119,9 +121,11 @@ planningSelect=document.getElementById('planningSelect'),
 deletePlanningBtn=document.getElementById('deletePlanningBtn'),
 planningShareUrl=document.getElementById('planningShareUrl'),
 planningStatus=document.getElementById('planningStatus'),
+planningSelectDescription=document.getElementById('planningSelectDescription'),
 favoriteLocationSelect=document.getElementById('favoriteLocationSelect'),
 planningManagerModal=document.getElementById('planningManagerModal'),
 planningManagerSelect=document.getElementById('planningManagerSelect'),
+planningManagerSelectDescription=document.getElementById('planningManagerSelectDescription'),
 renamePlanningBtn=document.getElementById('renamePlanningBtn'),
 deletePlanningManagerBtn=document.getElementById('deletePlanningManagerBtn'),
 sharePlanningManagerBtn=document.getElementById('sharePlanningManagerBtn'),
@@ -150,6 +154,8 @@ const panoramaOverlaySvg=document.querySelector('#viewPanorama svg.sky-overlay')
 const focalPresetSelects=Array.from(document.querySelectorAll('[data-focal-select]'));
 
 const timelineEventLabels=document.querySelectorAll('.timeline-labels [data-time]');
+const timelineHourLabels=document.querySelectorAll('.timeline .hours [data-time]');
+const mobileAppTabButtons=document.querySelectorAll('[data-mobile-tab-target]');
 
 let speed=1,timer=null;
 let panCenterAz=180;
@@ -178,7 +184,7 @@ const HORIZON_SAMPLES=720;
 const SKY_360_HORIZON_RADIUS=238;
 const DEFAULT_HORIZON_360_PROFILE_OUTWARD_PX=18;
 let HORIZON_360_PROFILE_OUTWARD_PX=normalizeHorizonOffset(window.ASTRO_DATA?.horizonOffset ?? DEFAULT_HORIZON_360_PROFILE_OUTWARD_PX);
-const layerState={planets:false,constellations:false,deepSky:false};
+const layerState={starField:true,planets:false,constellations:false,deepSky:false};
 let selectedObjectId=null;
 let horizonAltitudes=null;
 let satelliteMap=null;
@@ -192,6 +198,7 @@ const visState={
   moonPath: true,
   vlMarkers: true,
   mwPath: true,
+  mwImage: true,
   autoSpeed: true,
 };
 
@@ -368,21 +375,36 @@ function setPlanningStatus(message){
   if(planningStatus) planningStatus.textContent=message;
 }
 
+function formatPlanningDescription(plan){
+  if(!plan) return '';
+  const pitchLabel=plan.pitch>=0?`+${plan.pitch.toFixed(1)}`:plan.pitch.toFixed(1);
+  return `${plan.date} ${formatPlanningTimeFromT(plan.t)} · pitch ${pitchLabel}°`;
+}
+
+function updatePlanningSelectDescription(select,descriptionEl){
+  if(!descriptionEl) return;
+  const plan=select ? savedPlannings.find(item=>item.name===select.value) : null;
+  descriptionEl.textContent=formatPlanningDescription(plan);
+}
+
 function renderPlanningOptions(selectedName=''){
-  const selectors=[planningSelect, planningManagerSelect].filter(Boolean);
-  selectors.forEach(select => {
+  const selectors=[
+    {select:planningSelect, description:planningSelectDescription},
+    {select:planningManagerSelect, description:planningManagerSelectDescription},
+  ].filter(entry=>entry.select);
+  selectors.forEach(({select,description}) => {
     const currentValue=select.value || selectedName || '';
     select.innerHTML='<option value="">Seleccionar planificación</option>';
     savedPlannings.forEach(plan=>{
       const option=document.createElement('option');
       option.value=plan.name;
-      const pitchLabel=plan.pitch>=0?`+${plan.pitch.toFixed(1)}`:plan.pitch.toFixed(1);
-      option.textContent=`${plan.name} · ${plan.locationName} · ${plan.date} ${formatPlanningTimeFromT(plan.t)} · pitch ${pitchLabel}°`;
+      option.textContent=plan.name;
       select.appendChild(option);
     });
     if(currentValue && savedPlannings.some(plan=>plan.name===currentValue)){
       select.value=currentValue;
     }
+    updatePlanningSelectDescription(select,description);
   });
 
   if(favoriteLocationSelect){
@@ -805,14 +827,17 @@ function setView(mode){
   const isPanorama=mode==='panorama';
   const isInclination=mode==='inclination';
   const isTerrain=mode==='terrain';
+  const isMeteo=mode==='meteo';
   view360.classList.toggle('active',is360);
   viewPanorama.classList.toggle('active',isPanorama);
   if(viewInclination) viewInclination.classList.toggle('active',isInclination);
   if(viewTerrain) viewTerrain.classList.toggle('active',isTerrain);
+  if(viewMeteo) viewMeteo.classList.toggle('active',isMeteo);
   btn360.classList.toggle('active',is360);
   btnPanorama.classList.toggle('active',isPanorama);
   if(btnInclination) btnInclination.classList.toggle('active',isInclination);
   if(btnTerrain) btnTerrain.classList.toggle('active',isTerrain);
+  if(btnMeteo) btnMeteo.classList.toggle('active',isMeteo);
   if(satelliteControlsRow) satelliteControlsRow.style.display=is360?'flex':'none';
   if(is360 && satelliteEnabled && satelliteMap){
     setTimeout(()=>{ if(satelliteMap) satelliteMap.invalidateSize(); },80);
@@ -821,10 +846,68 @@ function setView(mode){
   localStorage.setItem('selectedView',mode);
 }
 
-btn360.addEventListener('click',()=>setView('360'));
-btnPanorama.addEventListener('click',()=>setView('panorama'));
-if(btnInclination) btnInclination.addEventListener('click',()=>setView('inclination'));
-if(btnTerrain) btnTerrain.addEventListener('click',()=>setView('terrain'));
+const MOBILE_APP_TABS=new Set(['summary','360','panorama','inclination','terrain','favorites','conditions','meteo']);
+const MOBILE_APP_TAB_VIEWS=new Set(['360','panorama','inclination','terrain','meteo']);
+function setMobileAppTab(tab){
+  const selectedTab=MOBILE_APP_TABS.has(tab) ? tab : 'summary';
+  if(document.body.dataset.mobileTab!==selectedTab) window.scrollTo(0,0);
+  document.body.dataset.mobileTab=selectedTab;
+  mobileAppTabButtons.forEach(button=>{
+    if(button.dataset.mobileTabTarget===selectedTab) button.setAttribute('aria-current','page');
+    else button.removeAttribute('aria-current');
+  });
+  if(MOBILE_APP_TAB_VIEWS.has(selectedTab)) setView(selectedTab);
+  if(selectedTab==='summary' || MOBILE_APP_TAB_VIEWS.has(selectedTab)) updateTimelineLabelPositions();
+  localStorage.setItem('mobileAppTab',selectedTab);
+}
+
+mobileAppTabButtons.forEach(button=>{
+  button.addEventListener('click',()=>setMobileAppTab(button.dataset.mobileTabTarget || 'summary'));
+});
+btn360.addEventListener('click',()=>setMobileAppTab('360'));
+btnPanorama.addEventListener('click',()=>setMobileAppTab('panorama'));
+if(btnInclination) btnInclination.addEventListener('click',()=>setMobileAppTab('inclination'));
+if(btnTerrain) btnTerrain.addEventListener('click',()=>setMobileAppTab('terrain'));
+if(btnMeteo) btnMeteo.addEventListener('click',()=>setMobileAppTab('meteo'));
+
+// Boton "Ocultar paneles": oculta las columnas laterales para ampliar la vista central.
+const btnLayoutFocus=document.getElementById('btnLayoutFocus');
+function setLayoutFocus(enabled){
+  document.body.classList.toggle('layout-focus',enabled);
+  if(btnLayoutFocus){
+    btnLayoutFocus.setAttribute('aria-pressed',String(enabled));
+    btnLayoutFocus.textContent=enabled ? 'Mostrar paneles' : 'Ocultar paneles';
+    btnLayoutFocus.title=enabled ? 'Mostrar de nuevo los paneles laterales' : 'Ocultar los paneles laterales para ampliar la vista central';
+  }
+  try{ localStorage.setItem('layoutFocus',enabled ? '1' : '0'); }catch(e){}
+  requestAnimationFrame(()=>{
+    window.dispatchEvent(new Event('resize'));
+    if(satelliteMap) satelliteMap.invalidateSize();
+  });
+}
+if(btnLayoutFocus){
+  btnLayoutFocus.addEventListener('click',()=>setLayoutFocus(!document.body.classList.contains('layout-focus')));
+  let storedLayoutFocus=false;
+  try{ storedLayoutFocus=localStorage.getItem('layoutFocus')==='1'; }catch(e){}
+  setLayoutFocus(storedLayoutFocus);
+}
+
+// Boton "Modo nocturno": filtro rojo de toda la pagina (ver html.night-mode en index.php).
+const btnNightMode=document.getElementById('btnNightMode');
+function setNightMode(enabled){
+  document.documentElement.classList.toggle('night-mode',enabled);
+  if(btnNightMode){
+    btnNightMode.setAttribute('aria-pressed',String(enabled));
+    btnNightMode.textContent=enabled ? 'Modo normal' : 'Modo nocturno';
+    btnNightMode.title=enabled ? 'Volver a los colores normales' : 'Modo nocturno: tonos rojos para no deslumbrar';
+  }
+  try{ localStorage.setItem('nightMode',enabled ? '1' : '0'); }catch(e){}
+}
+if(btnNightMode){
+  btnNightMode.addEventListener('click',()=>setNightMode(!document.documentElement.classList.contains('night-mode')));
+  setNightMode(document.documentElement.classList.contains('night-mode'));
+}
+document.documentElement.classList.add('mobile-app-tabs-ready');
 
 function julianDate(dateObj){ return dateObj.getTime()/86400000 + 2440587.5; }
 
@@ -897,7 +980,15 @@ function project360(az,alt){
   if(alt<=0) return {x:0,y:0,visible:false};
   const cx=320, cy=320, r=SKY_360_HORIZON_RADIUS*(1-Math.min(90,alt)/90);
   const a=deg2rad(az-90);
-  return {x:cx+r*Math.cos(a), y:cy+r*Math.sin(a), visible:true};
+  return {x:cx+r*Math.cos(a), y:cy+r*Math.sin(a), visible:true, r};
+}
+
+// Cerca del cenit el acimut se vuelve indefinido (radio ~0): cortar el trazo ahi
+// evita una linea recta artificial que cruza todo el disco por el centro.
+const DOME_ZENITH_GAP_RADIUS=18;
+function isDomeZenithJump(prevPoint,currPoint){
+  if(!prevPoint) return false;
+  return prevPoint.r<DOME_ZENITH_GAP_RADIUS || currPoint.r<DOME_ZENITH_GAP_RADIUS;
 }
 
 function project360WithHorizon(az,alt){
@@ -1585,6 +1676,7 @@ async function saveConfiguration(){
     moonPath: !!visState.moonPath,
     vlMarkers: !!visState.vlMarkers,
     mwPath: !!visState.mwPath,
+    mwImage: !!visState.mwImage,
     autoSpeed: !!visState.autoSpeed,
   };
 
@@ -1877,13 +1969,22 @@ function updateSky360Background(val,sunAlt){
     }
   }
 
+  const realSky=isNight && layerState.starField!==false;
+  const dynamicBg=realSky ? dynamicNightSkyBackgrounds(sunAlt) : null;
+
   if(skyBg360){
     skyBg360.classList.toggle('sky-night',isNight);
     skyBg360.classList.toggle('sky-day',!isNight);
-    skyBg360.style.setProperty('background-image',isNight ? SKY_NIGHT_BG : SKY_DAY_BG,'important');
+    skyBg360.style.setProperty('background-image',isNight ? (dynamicBg ? dynamicBg.dome : SKY_NIGHT_BG) : SKY_DAY_BG,'important');
   }
   if(skyPhoto){
-    if(isNight){
+    if(isNight && dynamicBg){
+      skyPhoto.dataset.isNight='1';
+      skyPhoto.style.setProperty('background-image',dynamicBg.panorama,'important');
+      skyPhoto.style.setProperty('background-repeat','no-repeat','important');
+      skyPhoto.style.setProperty('background-size','cover','important');
+      skyPhoto.style.setProperty('background-position','center center','important');
+    }else if(isNight){
       skyPhoto.dataset.isNight='1';
       skyPhoto.style.setProperty('background-image',SKY_PANORAMA_NIGHT_BG,'important');
       skyPhoto.style.setProperty('background-repeat','no-repeat','important');
@@ -1900,6 +2001,189 @@ function updateSky360Background(val,sunAlt){
   if(skyStars){
     skyStars.classList.remove('active');
   }
+  return isNight;
+}
+
+// ---------------------------------------------------------------------------
+// Cielo real: estrellas del catalogo (stars.js) en su posicion alt/az actual.
+// ---------------------------------------------------------------------------
+
+// Fondo nocturno que se oscurece con la altura del Sol (crepusculos civil,
+// nautico y astronomico) en lugar de la imagen fija cielo360.png.
+function dynamicNightSkyBackgrounds(sunAlt){
+  // 0 = recien puesto el Sol, 1 = noche astronomica (Sol a -18 grados o menos)
+  const k=Math.max(0,Math.min(1,(-0.833-sunAlt)/(18-0.833)));
+  const mix=(a,b)=>a.map((v,i)=>Math.round(v+(b[i]-v)*k));
+  const rgb=c=>`rgb(${c.join(',')})`;
+  const zenith=mix([28,52,96],[2,4,10]);
+  const mid=mix([52,84,136],[4,9,20]);
+  const horizon=mix([118,128,150],[12,22,40]);
+  return {
+    dome:`radial-gradient(circle at center, ${rgb(zenith)} 0%, ${rgb(mid)} 55%, ${rgb(horizon)} 78%, #000 100%)`,
+    panorama:`linear-gradient(180deg, ${rgb(zenith)} 0%, ${rgb(mid)} 50%, ${rgb(horizon)} 82%, ${rgb(horizon)} 100%)`,
+  };
+}
+
+// Magnitud limite aproximada segun el brillo del cielo crepuscular.
+function limitingMagnitude(sunAlt){
+  if(sunAlt>-0.833) return -2;
+  const k=Math.min(1,(-0.833-sunAlt)/(18-0.833));
+  return -1.5+k*6.5;
+}
+
+function starColorFromBV(bv){
+  if(bv<0) return '#b5ccff';
+  if(bv<0.3) return '#dde7ff';
+  if(bv<0.6) return '#fbfbff';
+  if(bv<1.0) return '#fff0cf';
+  if(bv<1.4) return '#ffd9a8';
+  return '#ffc08a';
+}
+
+let starCatalogPrepared=null;
+function getPreparedStarCatalog(){
+  if(starCatalogPrepared) return starCatalogPrepared;
+  const toEntry=(ra,dec)=>{
+    const decRad=deg2rad(dec);
+    return {ra, sinDec:Math.sin(decRad), cosDec:Math.cos(decRad)};
+  };
+  starCatalogPrepared={
+    stars:(window.STAR_CATALOG||[]).map(([ra,dec,mag,bv])=>({...toEntry(ra,dec), mag, color:starColorFromBV(bv)})),
+    names:(window.STAR_NAMES||[]).map(([ra,dec,name])=>({...toEntry(ra,dec), name})),
+    lines:(window.CONSTELLATION_LINES||[]).map(segment=>segment.map(([ra,dec])=>toEntry(ra,dec))),
+  };
+  return starCatalogPrepared;
+}
+
+// Version rapida de eqToAltAz con LST y latitud precalculados.
+function makeFastAltAz(dateObj){
+  const lst=lstDeg(dateObj);
+  const latRad=deg2rad(LAT);
+  const sinLat=Math.sin(latRad), cosLat=Math.cos(latRad);
+  return entry=>{
+    const H=deg2rad(lst-entry.ra);
+    const cosH=Math.cos(H);
+    const sinAlt=sinLat*entry.sinDec + cosLat*entry.cosDec*cosH;
+    const alt=Math.asin(Math.max(-1,Math.min(1,sinAlt)));
+    const az=Math.atan2(-entry.cosDec*Math.sin(H), entry.sinDec*cosLat - sinLat*entry.cosDec*cosH);
+    return {alt:rad2deg(alt), az:norm360(rad2deg(az))};
+  };
+}
+
+function renderStarField(dateObj,sunAlt,isNight){
+  const layer360=document.getElementById('starField360');
+  const layerPan=document.getElementById('starFieldPanorama');
+  if(!layer360 && !layerPan) return;
+  const catalog=getPreparedStarCatalog();
+  const limMag=limitingMagnitude(sunAlt);
+  if(!isNight || layerState.starField===false || !catalog.stars.length || limMag<-1.4){
+    if(layer360) layer360.innerHTML='';
+    if(layerPan) layerPan.innerHTML='';
+    return;
+  }
+
+  const altAz=makeFastAltAz(dateObj);
+  const panProfile=getProjectionProfile().panorama;
+  // Con focales largas el campo es menor: las estrellas se ven algo mayores.
+  const panZoom=Math.max(1,Math.min(2.2,Math.sqrt(PAN_FOV/panProfile.hFov)));
+  const panInView=p=>p.visible && p.x>-10 && p.x<1010 && p.y>-10 && p.y<530;
+  const parts360=[], partsPan=[];
+
+  // Lineas de constelaciones y nombres solo con la capa "Constelaciones" activa.
+  if(layerState.constellations){
+    catalog.lines.forEach(segment=>{
+      let path360='', pathPan='', prev360=null, prevPan=null;
+      segment.forEach(entry=>{
+        const aa=altAz(entry);
+        const s=project360(aa.az,aa.alt);
+        if(s.visible){
+          const cmd=prev360 && !isDomeZenithJump(prev360,s) ? 'L' : 'M';
+          path360+=`${cmd}${s.x.toFixed(1)},${s.y.toFixed(1)}`;
+        }
+        prev360=s.visible ? s : null;
+        const p=projectPanorama(aa.az,aa.alt);
+        if(p.visible && prevPan && Math.abs(p.x-prevPan.x)<300){
+          pathPan+=`L${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+        }else if(p.visible){
+          pathPan+=`M${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+        }
+        prevPan=p.visible ? p : null;
+      });
+      if(path360.includes('L')) parts360.push(`<path class="const-line" d="${path360}"/>`);
+      if(pathPan.includes('L')) partsPan.push(`<path class="const-line" d="${pathPan}"/>`);
+    });
+  }
+
+  catalog.stars.forEach(star=>{
+    const aa=altAz(star);
+    if(aa.alt<=0) return;
+    // Extincion atmosferica aproximada cerca del horizonte.
+    const extinction=0.2/Math.max(0.06,Math.sin(deg2rad(aa.alt)))-0.2;
+    const mag=star.mag+extinction;
+    if(mag>limMag) return;
+    const opacity=Math.max(0.25,Math.min(1,(limMag-mag)/2+0.35));
+    const r=Math.max(0.55,2.7-0.42*mag);
+    const halo=mag<1.2;
+
+    const s=project360(aa.az,aa.alt);
+    if(s.visible){
+      if(halo) parts360.push(`<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${(r*2.4).toFixed(2)}" fill="${star.color}" opacity="${(opacity*0.18).toFixed(2)}"/>`);
+      parts360.push(`<circle cx="${s.x.toFixed(1)}" cy="${s.y.toFixed(1)}" r="${r.toFixed(2)}" fill="${star.color}" opacity="${opacity.toFixed(2)}"/>`);
+    }
+    const p=projectPanorama(aa.az,aa.alt);
+    if(panInView(p)){
+      const rp=r*1.15*panZoom;
+      if(halo) partsPan.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${(rp*2.4).toFixed(2)}" fill="${star.color}" opacity="${(opacity*0.18).toFixed(2)}"/>`);
+      partsPan.push(`<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="${rp.toFixed(2)}" fill="${star.color}" opacity="${opacity.toFixed(2)}"/>`);
+    }
+  });
+
+  if(layerState.constellations && limMag>1.5){
+    catalog.names.forEach(entry=>{
+      const aa=altAz(entry);
+      if(aa.alt<=2) return;
+      const s=project360(aa.az,aa.alt);
+      if(s.visible) parts360.push(`<text class="star-name" x="${(s.x+5).toFixed(1)}" y="${(s.y-5).toFixed(1)}">${entry.name}</text>`);
+      const p=projectPanorama(aa.az,aa.alt);
+      if(panInView(p)) partsPan.push(`<text class="star-name" x="${(p.x+6).toFixed(1)}" y="${(p.y-6).toFixed(1)}">${entry.name}</text>`);
+    });
+  }
+
+  if(layer360) layer360.innerHTML=parts360.join('');
+  if(layerPan) layerPan.innerHTML=partsPan.join('');
+}
+
+// Imagen de la Via Lactea (milkyway.js): textura galactica proyectada en las
+// vistas 360 y panoramica. Su brillo depende de la oscuridad del cielo
+// (crepusculos) y de la Luna si esta sobre el horizonte.
+function milkyWayImageIntensity(dateObj,sunAlt){
+  const k=Math.max(0,Math.min(1,(-0.833-sunAlt)/(18-0.833)));
+  let intensity=k*k;
+  const illum=Math.max(0,Math.min(1,Number(window.ASTRO_DATA?.moonIllumination ?? 0)/100));
+  if(intensity>0 && illum>0){
+    const moonAA=bodyAltAz('moon',dateObj);
+    if(moonAA.alt>-2){
+      const moonHeight=Math.min(1,(moonAA.alt+2)/20);
+      intensity*=1-0.8*illum*moonHeight;
+    }
+  }
+  return intensity;
+}
+
+function renderMilkyWayImage(dateObj,sunAlt,isNight){
+  if(!window.MilkyWayImage) return;
+  const visible=!!(isNight && layerState.starField!==false && visState.mwImage);
+  const intensity=visible ? milkyWayImageIntensity(dateObj,sunAlt) : 0;
+  const lst=lstDeg(dateObj);
+  const pan=getProjectionProfile().panorama;
+  window.MilkyWayImage.render('panorama',{
+    visible, intensity, lat:LAT, lst,
+    mapping:{type:'panorama', centerAz:panCenterAz, hFov:pan.hFov, yScale:pan.yScale, pitch:panPitchDeg},
+  });
+  window.MilkyWayImage.render('360',{
+    visible, intensity, lat:LAT, lst,
+    mapping:{type:'dome', cx:320, cy:320, R:SKY_360_HORIZON_RADIUS},
+  });
 }
 
 function updateTimelineLabelPositions(){
@@ -1908,18 +2192,66 @@ function updateTimelineLabelPositions(){
   const max=Number(slider.max);
   if(!Number.isFinite(min) || !Number.isFinite(max) || max<=min) return;
 
+  const labelsContainer=timelineEventLabels[0].parentElement;
+  const bar=labelsContainer ? labelsContainer.nextElementSibling : null;
+  const labelsRect=labelsContainer?.getBoundingClientRect();
+  const barRect=bar?.getBoundingClientRect();
+  if(!labelsContainer || !labelsRect?.width || !barRect?.width) return;
+
+  const trackStart=barRect.left-labelsRect.left;
+  const trackWidth=barRect.width;
+  const positionedLabels=[];
   timelineEventLabels.forEach(label=>{
     const timeLabel=String(label.dataset.time || '').trim();
     const sliderValue=timeLabelToSliderValue(timeLabel);
     if(sliderValue===null) return;
-    const t=(sliderValue-min)/(max-min);
+    const t=Math.max(0,Math.min(1,(sliderValue-min)/(max-min)));
     const shiftPct=Number(label.dataset.shift || 0);
-    const positionPct=(t*100)+shiftPct;
-    const clamped=Math.max(0,Math.min(100,positionPct));
-    label.style.left=`${clamped.toFixed(2)}%`;
-    label.style.top='';
+    const center=trackStart+(t*trackWidth)+(shiftPct/100*trackWidth);
+    label.style.left='0px';
+    label.style.top='0px';
+    label.style.transform='none';
+    label.style.textAlign='center';
+    const labelWidth=label.offsetWidth;
+    const left=Math.max(0,Math.min(labelsRect.width-labelWidth,center-labelWidth/2));
+    positionedLabels.push({label,center,left,right:left+labelWidth});
+  });
+
+  positionedLabels.sort((a,b)=>a.center-b.center);
+  const laneRightEdges=[];
+  const labelGap=8;
+  const laneHeight=24;
+  positionedLabels.forEach(item=>{
+    let lane=laneRightEdges.findIndex(rightEdge=>item.left>=rightEdge+labelGap);
+    if(lane===-1){
+      lane=laneRightEdges.length;
+      laneRightEdges.push(item.right);
+    }else{
+      laneRightEdges[lane]=item.right;
+    }
+    item.label.style.left=`${item.left.toFixed(1)}px`;
+    item.label.style.top=`${lane*laneHeight}px`;
+    if(item.center<=item.left) item.label.style.textAlign='left';
+    else if(item.center>=item.right) item.label.style.textAlign='right';
+  });
+
+  if(laneRightEdges.length>1){
+    labelsContainer.style.height=`${Math.max(50,laneRightEdges.length*laneHeight)}px`;
+    bar.style.marginTop='0px';
+  }else{
+    labelsContainer.style.height='';
+    bar.style.marginTop='';
+  }
+
+  timelineHourLabels.forEach((label,index)=>{
+    const sliderValue=timeLabelToSliderValue(label.dataset.time);
+    if(sliderValue===null) return;
+    const positionPct=Math.max(0,Math.min(100,((sliderValue-min)/(max-min))*100));
+    label.style.left=`${positionPct.toFixed(2)}%`;
+    label.style.transform=index===0 ? 'translateX(0)' : index===timelineHourLabels.length-1 ? 'translateX(-100%)' : 'translateX(-50%)';
   });
 }
+window.addEventListener('resize',updateTimelineLabelPositions);
 
 function updateTimelineSegments(){
   if(!dawnSeg || !slider) return;
@@ -2043,7 +2375,7 @@ function buildBodyPath(body,dateObj){
     }else{panOpen=false; prevPan=null;}
     const sky=project360(aa.az,aa.alt);
     if(sky.visible){
-      const jump=prevSky && Math.hypot(sky.x-prevSky.x,sky.y-prevSky.y)>75;
+      const jump=prevSky && (Math.hypot(sky.x-prevSky.x,sky.y-prevSky.y)>75 || isDomeZenithJump(prevSky,sky));
       if(!skyOpen || jump){skyD+=`M ${sky.x.toFixed(1)} ${sky.y.toFixed(1)} `; skyOpen=true;}
       else skyD+=`L ${sky.x.toFixed(1)} ${sky.y.toFixed(1)} `;
       prevSky=sky;
@@ -2152,7 +2484,7 @@ function buildGalacticPlane(dateObj){
     const s={l:l%360,alt:aa.alt,az:aa.az,...project360(aa.az,aa.alt)};
     if(s.visible){
       allVisible.push(s);
-      const jump=prevSky && Math.hypot(s.x-prevSky.x,s.y-prevSky.y)>75;
+      const jump=prevSky && (Math.hypot(s.x-prevSky.x,s.y-prevSky.y)>75 || isDomeZenithJump(prevSky,s));
       if(!skyOpen || jump){skyD+=`M ${s.x.toFixed(1)} ${s.y.toFixed(1)} `; skyOpen=true;}
       else skyD+=`L ${s.x.toFixed(1)} ${s.y.toFixed(1)} `;
       prevSky=s;
@@ -2570,7 +2902,8 @@ function updateSky(){
       const fallbackSetAz=Number.isFinite(Number(astro.vlSetAz)) ? Number(astro.vlSetAz) : 185;
       const vlSetAz=estimateMilkyWayCrossAz(vlSetDate,fallbackSetAz);
       placeEventMarker360(vlSetMarker360,vlSetAz,astro.vlSet);
-      // Front (leading) edge of VL at set time
+      // vlSetMarker360: extremo del Centro Galactico ("Ocultacion VL");
+      // vlSetFrontMarker360: el cruce opuesto del plano galactico ("Ocultacion cola VL").
       if(vlSetFrontMarker360){
         const frontAz=estimateMilkyWayFrontCrossAz(vlSetDate,vlSetAz);
         placeEventMarker360(vlSetFrontMarker360,frontAz,astro.vlSet);
@@ -2640,7 +2973,9 @@ function updateSky(){
 
   const sunAA=bodyAltAz('sun',dateObj);
   const sunP=projectPanorama(sunAA.az,sunAA.alt);
-  updateSky360Background(val,sunAA.alt);
+  const isNightSky=updateSky360Background(val,sunAA.alt);
+  renderStarField(dateObj,sunAA.alt,isNightSky);
+  renderMilkyWayImage(dateObj,sunAA.alt,isNightSky);
   movePanMarker(sunPositionMarker,sunP,710,430);
   move360Marker(sunPosition360,project360(sunAA.az,sunAA.alt));
 
@@ -3033,10 +3368,14 @@ if(deletePlanningBtn){
   deletePlanningBtn.addEventListener('click',deleteSelectedPlanning);
 }
 if(planningSelect){
-  planningSelect.addEventListener('change',()=>applyPlanningByName(planningSelect.value));
+  planningSelect.addEventListener('change',()=>{
+    updatePlanningSelectDescription(planningSelect,planningSelectDescription);
+    applyPlanningByName(planningSelect.value);
+  });
 }
 if(planningManagerSelect){
   planningManagerSelect.addEventListener('change',()=>{
+    updatePlanningSelectDescription(planningManagerSelect,planningManagerSelectDescription);
     if(planningManagerSelect.value){
       setPlanningStatus(`Seleccionada: ${planningManagerSelect.value}`);
     }
@@ -3185,7 +3524,7 @@ setSatelliteLayerEnabled(localStorage.getItem('satelliteLayer360')==='1');
 
 // Load and wire up visibility settings
 (function initVisibilitySettings(){
-  const keys=['gcMarkers','sunMarkers','sunPath','moonMarkers','moonPath','vlMarkers','mwPath','autoSpeed'];
+  const keys=['gcMarkers','sunMarkers','sunPath','moonMarkers','moonPath','vlMarkers','mwPath','mwImage','autoSpeed'];
   const configSettings=window.ASTRO_DATA && window.ASTRO_DATA.visualizationSettings;
   if(configSettings && typeof configSettings==='object'){
     keys.forEach(k=>{ if(k in configSettings) visState[k]=!!configSettings[k]; });
@@ -3205,6 +3544,7 @@ setSatelliteLayerEnabled(localStorage.getItem('satelliteLayer360')==='1');
     moonPath:   document.getElementById('visMoonPath'),
     vlMarkers:  document.getElementById('visVlMarkers'),
     mwPath:     document.getElementById('visMwPath'),
+    mwImage:    document.getElementById('visMwImage'),
     autoSpeed:  document.getElementById('visAutoSpeed'),
   };
   const autoSpeedRow=document.getElementById('autoSpeedRow');
@@ -3228,6 +3568,7 @@ setSatelliteLayerEnabled(localStorage.getItem('satelliteLayer360')==='1');
 })();
 
 setView(localStorage.getItem('selectedView')||'360');
+setMobileAppTab(localStorage.getItem('mobileAppTab')||'summary');
 initPlannings();
 void loadFavoriteLocationsFallback();
 updateTerrainView();
