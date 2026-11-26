@@ -29,3 +29,7 @@ jobs:
             **/.git*/**
             **/node_modules/**
             .github/**
+            tests/**
+            .venv/**
+            requirements-dev.txt
+            .coveragerc

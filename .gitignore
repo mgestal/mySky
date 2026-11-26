@@ -3,3 +3,9 @@ config.json
 uploads/horizon_20260513_165833_VinxeiraGrande.claro.svg
 uploads/horizon_20260513_165832_VinxeiraGrande.claro.svg
 backup_app.sh
+.venv/
+.coverage
+htmlcov/
+__pycache__/
+CLAUDE.md
+contexto/app_context.md

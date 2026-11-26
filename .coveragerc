@@ -1,0 +1,9 @@
+[run]
+source = .
+omit =
+    .venv/*
+    tests/*
+    tools/*
+
+[report]
+show_missing = true
